@@ -113,6 +113,10 @@ class SubscriptionInfo {
   /// 订阅是否启用（后端 subscriptions.is_active；false = 订阅被管理员停用）
   final bool isActive;
 
+  /// 账号是否被管理员禁用（后端 account_disabled=true）。
+  /// 与「套餐被停用」区分：账号禁用要提示联系客服，套餐停用才提示续费/升级。
+  final bool accountDisabled;
+
   SubscriptionInfo({
     required this.subscribeUrl,
     this.universalUrl,
@@ -124,6 +128,7 @@ class SubscriptionInfo {
     required this.isExpired,
     required this.status,
     this.isActive = true,
+    this.accountDisabled = false,
   });
 
   factory SubscriptionInfo.fromJson(Map<String, dynamic> j) {
@@ -145,6 +150,7 @@ class SubscriptionInfo {
       isExpired: j['is_expired'] == true,
       status: j['status']?.toString() ?? '',
       isActive: j['is_active'] != false,
+      accountDisabled: j['account_disabled'] == true,
     );
   }
 

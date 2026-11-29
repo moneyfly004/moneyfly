@@ -153,9 +153,10 @@ class SubscriptionService {
   bool _deviceRejected = false;
 
   /// 原因分类：订阅信息 → 原因（null = 信息层面正常）。
-  /// 与 [AccountService.classify] 的优先级保持一致（停用 > 到期 > 设备满 > 未开通），
+  /// 与 [AccountService.classify] 的优先级保持一致（账号禁用 > 停用 > 到期 > 设备满 > 未开通），
   /// 避免同一个用户在两处被判成不同状态。
   static SubscribeIssue? classifyFromInfo(SubscriptionInfo s) {
+    if (s.accountDisabled) return SubscribeIssue.accountDisabled;
     final subActive =
         s.isActive && (s.status.isEmpty || s.status.toLowerCase() == 'active');
     if (!subActive) return SubscribeIssue.subscriptionDisabled;
@@ -317,18 +318,19 @@ class SubscriptionService {
   }
 
   /// 获取订阅信息（XBoard 兼容 /user/subscribe）
+  ///
+  /// 非 JSON 对象（HTML 拦截页 / 空响应 / 数组）**必须抛错**，绝不能伪造成一份
+  /// `isActive:false` 的空订阅 —— 旧实现这么做，于是 Cloudflare/WAF 拦一下、
+  /// 网关回个 HTML，客户端就显示「套餐已被禁用」（到期未设置/设备 0/0/剩余 0 天），
+  /// 把网络/云盾问题误报成封号。
   Future<SubscriptionInfo> fetchInfo() async {
     final data = await ApiClient.instance.get(Endpoints.userSubscribe);
     if (data is! Map) {
-      return SubscriptionInfo(
-        subscribeUrl: '',
-        deviceLimit: 0,
-        currentDevices: 0,
-        remainingDays: 0,
-        isExpired: true,
-        isActive: false,
-        status: '',
-      );
+      final kind = data == null ? 'null' : data.runtimeType.toString();
+      final raw = data is String ? data.replaceAll(RegExp(r'\s+'), ' ').trim() : '';
+      final snippet = raw.length > 160 ? '${raw.substring(0, 160)}…' : raw;
+      AppLog.error('订阅信息非 JSON 对象（$kind）：$snippet');
+      throw ApiException('订阅信息格式异常（可能被网关或 CDN 拦截），请稍后重试');
     }
     return SubscriptionInfo.fromJson(Map<String, dynamic>.from(data));
   }

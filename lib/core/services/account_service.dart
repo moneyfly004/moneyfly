@@ -60,8 +60,11 @@ class AccountService extends ChangeNotifier {
   }
 
   /// 由订阅信息推导账号可用状态（纯函数，供单测）
-  /// 优先级：订阅停用 > 到期 > 设备满 > 未开通 > 正常
+  /// 优先级：账号禁用 > 订阅停用 > 到期 > 设备满 > 未开通 > 正常
   static AccountStatus classify(SubscriptionInfo s) {
+    // 账号被管理员禁用优先判定：封号 ≠ 套餐停用，文案/动作必须不同
+    // （封号提示联系客服解封；套餐停用提示续费/升级）。
+    if (s.accountDisabled) return AccountStatus.accountDisabled;
     final subActive =
         s.isActive && (s.status.isEmpty || s.status == 'active');
     if (!subActive) return AccountStatus.subscriptionDisabled;
