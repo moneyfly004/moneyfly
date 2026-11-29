@@ -348,7 +348,7 @@ jobs:
   #  - universal = lipo 合并 arm64 与 x64 两份 app（scripts/merge_macos_universal.sh）。
   macos-arm64:
     name: macOS arm64
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -442,7 +442,7 @@ jobs:
 
   macos-x64:
     name: macOS x64 (Intel)
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -540,7 +540,7 @@ jobs:
 
   macos-universal:
     name: macOS universal（Flutter 原生双架构）
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -666,7 +666,7 @@ jobs:
   # entitlements，正是侧载工具能识别并沿用的形态。
   ios:
     name: iOS (unsigned IPA, sideload)
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
