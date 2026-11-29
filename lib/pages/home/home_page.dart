@@ -69,6 +69,12 @@ class _HomePageState extends State<HomePage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _onUpdateAvailable();
     });
+    // 强制升级：当前版本低于最低支持版本时，**不可跳过**地提示升级。
+    // 独立于 hasUpdate（后台检查失败/没结果时也要拦住旧版本），
+    // 阈值见 core/app_info.dart 的 AppInfo.minSupportedVersion。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(UpdatePrompt.maybeForceUpgrade(context));
+    });
     // 回前台自动刷新订阅（保活页面避免数据过期）
     WidgetsBinding.instance.addObserver(this);
     _startBlockedAutoRetry();

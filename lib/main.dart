@@ -158,6 +158,8 @@ Future<void> _postLaunchInit(bool isDesktopRuntime) async {
   // 并（默认开启）在后台把匹配本机的安装包预下载好 —— 用户点「立即更新」时无需等待。
   unawaited(() async {
     try {
+      // 先取服务端下发的最低支持版本（强制升级判定用；失败不阻塞下面的更新检查）
+      await UpdateService.instance.fetchServerMinVersion();
       final info = await UpdateService.instance.check();
       if (info == null || !info.isNewer) return;
       if (!UpdateService.canInstallInApp) return;

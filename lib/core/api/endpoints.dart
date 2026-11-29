@@ -51,6 +51,8 @@ class Endpoints {
   static const notificationsUnread = '/notifications/unread-count';
   static const softwareConfig = '/software-config';
   static const softwareVersions = '/software/versions';
+  /// 后端下发的「最低支持客户端版本」（低于它 → 强制升级），未配置时为空串
+  static const minClientVersion = '/software/min-version';
 
   // 用户扩展
   static const changePassword = '/users/change-password';

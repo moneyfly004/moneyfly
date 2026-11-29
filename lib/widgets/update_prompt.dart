@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/app_info.dart';
 import '../core/proxy/proxy_core.dart';
 import '../core/proxy/system_proxy.dart';
 import '../core/services/app_log.dart';
@@ -69,6 +70,8 @@ abstract final class UpdatePrompt {
 
   /// 进入主界面后调用：已知有新版本就提示一次。
   static Future<void> maybePromptOnLaunch(BuildContext context) async {
+    // 低于最低支持版本 → 交给 maybeForceUpgrade（不可跳过），这里不再弹可关闭的提示
+    if (UpdateInfo.belowMinSupported) return;
     final info = UpdateService.lastInfo;
     final version = info?.latestVersion ?? '';
     if (!UpdateService.hasUpdate.value || version.isEmpty) return;
@@ -77,6 +80,71 @@ abstract final class UpdatePrompt {
     _promptedThisRun.add(version);
     if (!context.mounted) return;
     await showUpdateDialog(context, info: info);
+  }
+
+  /// **强制升级**：当前版本低于最低支持版本时，弹出不可关闭的升级提示。
+  ///
+  /// 与 [maybePromptOnLaunch] 的区别：
+  /// - 忽略「稍后」记录，每次启动都提示（用户没法靠关弹窗绕过）；
+  /// - 不显示「稍后」按钮，只能「立即更新」或「打开下载页」；
+  /// - 拿不到最新版本信息（离线/接口异常）时，也要拦住旧版本并给出下载页入口。
+  ///
+  /// 用途：淘汰有已知严重缺陷（如 2.2.40 的「套餐已被禁用」误报）
+  /// 或后端已不兼容的旧版本。阈值见 [AppInfo.minSupportedVersion]。
+  static Future<void> maybeForceUpgrade(BuildContext context) async {
+    // 先确保拿到服务端下发的最低版本（会话内只拉一次；失败则退化为本地阈值）
+    await UpdateService.instance.fetchServerMinVersion();
+    if (!UpdateInfo.belowMinSupported) return;
+    if (_busy) return;
+
+    var info = UpdateService.lastInfo;
+    if (info == null || info.latestVersion.isEmpty) {
+      try {
+        info = await UpdateService.instance.check();
+      } catch (_) {}
+    }
+    if (!context.mounted) return;
+
+    if (info == null || info.latestVersion.isEmpty) {
+      // 连最新版本都拿不到：仍然拦住旧版本，只给「打开下载页」+「重试」。
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: MFColors.card2,
+          title: Text(
+            AppStrings.t('new_version_forced'),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          content: Text(
+            AppStrings.t('update_forced_offline', {
+              'cur': UpdateInfo.currentVersion,
+              'min': AppInfo.minSupportedVersion,
+            }),
+            style: TextStyle(fontSize: 13, color: MFColors.txt2, height: 1.6),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                openDownloadPage(downloadPageUrl);
+              },
+              child: Text(AppStrings.t('update_open_download_page')),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                if (context.mounted) unawaited(maybeForceUpgrade(context));
+              },
+              child: Text(AppStrings.t('retry')),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    _promptedThisRun.add(info.latestVersion);
+    await showUpdateDialog(context, info: info, force: true);
   }
 
   /// 启动时：后台已经把新版本安装包下好了 → **直接静默装掉**（"重启即更新"）。
@@ -216,7 +284,7 @@ abstract final class UpdatePrompt {
         builder: (ctx) => AlertDialog(
           backgroundColor: MFColors.card2,
           title: Text(
-            '${AppStrings.t('new_version')} v$version',
+            '${AppStrings.t(force ? 'new_version_forced' : 'new_version')} v$version',
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
           ),
           content: Column(
@@ -262,10 +330,13 @@ abstract final class UpdatePrompt {
               },
               child: Text(AppStrings.t('update_open_download_page')),
             ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(AppStrings.t('later')),
-            ),
+            // 强制升级时**不提供「稍后」**：旧版本有已知缺陷或后端已不兼容，
+            // 允许关闭只会让用户继续踩坑（例如 2.2.40 的「套餐已被禁用」误报）。
+            if (!force)
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(AppStrings.t('later')),
+              ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, true),
               child: Text(

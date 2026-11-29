@@ -9,7 +9,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/api_client.dart';
+import '../api/endpoints.dart';
 import '../api/gh_mirror.dart';
+import '../app_info.dart';
 import 'download_route.dart';
 import '../api/user_agent.dart';
 import 'app_log.dart';
@@ -64,6 +66,30 @@ class UpdateInfo {
     return latest.compareTo(cur) > 0;
   }
 
+  /// 当前版本是否低于「最低支持版本」→ 必须强制升级。
+  ///
+  /// 与 [isNewer] 的区别：`isNewer` 是「有新版可升级」（可选，可以点稍后）；
+  /// 这里低于最低支持版本时**不可跳过**（版本过旧、后端不再兼容，
+  /// 例如 2.2.40 的「套餐已被禁用」误报）。
+  ///
+  /// 阈值取「本地兜底 [AppInfo.minSupportedVersion]」与「服务端下发
+  /// [serverMinVersion]」中较大的那个：本地兜底保证离线时也不放行过旧版本，
+  /// 服务端下发让管理员**改一次配置**即可把旧版本强制升级到未来版本。
+  ///
+  /// 未读到真实版本（测试环境 / init 尚未完成）时一律返回 false：
+  /// 否则占位值 0.0.1 会让每个页面都弹出强制升级。
+  static bool get belowMinSupported {
+    if (!UpdateService.currentVersionKnown) return false;
+    final cur = _parse(currentVersion);
+    var min = _parse(AppInfo.minSupportedVersion);
+    final server = _parse(UpdateService.serverMinVersion);
+    if (server != null && (min == null || server.compareTo(min) > 0)) {
+      min = server;
+    }
+    if (cur == null || min == null) return false;
+    return min.compareTo(cur) > 0;
+  }
+
   static String? _parse(String v) {
     final m = RegExp(r'(\d+)\.(\d+)\.(\d+)').firstMatch(v);
     if (m == null) return null;
@@ -94,9 +120,16 @@ class UpdateService {
     try {
       final info = await PackageInfo.fromPlatform();
       UpdateInfo.currentVersion = info.version;
+      // 标记「已读到真实版本」：强制升级判定只在这之后生效，
+      // 否则测试/初始化前 currentVersion 的占位值 0.0.1 会被误判成「版本过低」。
+      currentVersionKnown = true;
       ApiClient.userAgent = await UserAgent.resolve(version: info.version);
     } catch (_) {}
   }
+
+  /// 是否已经读取到真实 App 版本（[init] 成功后为 true）。
+  /// 测试环境与初始化完成前为 false —— 此时不做强制升级判定。
+  static bool currentVersionKnown = false;
 
   /// GitHub Releases 最新版本信息（缓存 5 分钟）
   static UpdateInfo? _cacheInfo;
@@ -260,6 +293,38 @@ class UpdateService {
   /// 测试缝：替换缓存目录
   @visibleForTesting
   static Future<Directory?> Function()? debugCacheDir;
+
+  /// 后端下发的最低支持版本（空 = 未配置 / 拉取失败）。
+  ///
+  /// 必须服务端下发：客户端里写死的阈值是**编译时**固定的，已发布的旧客户端永远
+  /// 不知道更新的阈值 —— 写死只能拦住「比阈值还老」的版本，无法把用户强制升到
+  /// 未来版本。服务端下发后，管理员改一次配置即可让全网旧版本立刻收到强制升级。
+  static String serverMinVersion = '';
+
+  /// 只在会话内拉一次（并发调用共享同一个 Future，不会重复请求）。
+  static Future<void>? _serverMinFuture;
+
+  /// 拉取后端下发的「最低支持客户端版本」。
+  ///
+  /// 失败（离线 / 接口异常 / 未配置）→ 保持空串（退化为只用本地阈值），不阻塞启动。
+  Future<void> fetchServerMinVersion() {
+    return _serverMinFuture ??= _doFetchServerMinVersion();
+  }
+
+  Future<void> _doFetchServerMinVersion() async {
+    try {
+      final data = await ApiClient.instance.get(Endpoints.minClientVersion);
+      if (data is Map) {
+        final v = data['min_version']?.toString().trim() ?? '';
+        // 只接受合法版本号，避免后端配错把所有人都锁死
+        if (RegExp(r'^\d+\.\d+\.\d+$').hasMatch(v)) {
+          serverMinVersion = v;
+        } else {
+          serverMinVersion = '';
+        }
+      }
+    } catch (_) {}
+  }
 
   /// 检查更新：读取 GitHub Releases 最新版 → 比对 → 返回更新信息。
   /// 网络异常返回 null（UI 提示已是最新或稍后再试）。
