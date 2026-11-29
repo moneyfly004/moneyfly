@@ -2,11 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneyfly/core/services/window_geometry.dart';
 
-/// 客户实测（2026-10-18）：「某些 Windows 电脑装好后进程在跑、托盘有图标，
-/// 但主界面打不开」，真因是窗口被摆到了屏幕外 / 尺寸超过屏幕。
-///
-/// 原生侧（windows/runner/main.cpp）已按显示器工作区重算几何；
-/// 这里锁住 Dart 侧的判定口径：什么样的窗口算"在屏幕外，必须拉回中间"。
 void main() {
   group('窗口是否在屏幕外', () {
     test('正常居中的窗口不算异常（不会把用户摆好的位置拽走）', () {

@@ -3,14 +3,6 @@ import 'package:moneyfly/core/api/server_pool.dart';
 import 'package:moneyfly/core/services/subscribe_url_failover.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 「软件设置里换了服务器线路 → 重启后必须**以新线路的域名拉订阅**」。
-///
-/// 生产背景（用户反馈）：在设置里切到另一条线路后，更新订阅仍然失败 ——
-/// 旧实现把「上次成功的订阅地址」永远排第一（订阅地址带域名），
-/// 而用户换线路通常正是因为那个旧域名在其网络打不开，
-/// 于是换线路后依然先撞旧域名：要么白等一次连接超时，要么直接提示拉取失败。
-///
-/// 修复：按**当前线路**改写订阅地址的域名（token 不变，同一份订阅），并让它排最前。
 const _yaml = '''
 proxies:
   - {name: ok, server: 198.51.100.10, port: 443, type: ss, password: pw, cipher: aes-128-gcm}

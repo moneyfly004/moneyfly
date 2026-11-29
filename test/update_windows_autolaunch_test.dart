@@ -14,14 +14,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moneyfly/core/services/update_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Windows 上 File.path 用的是反斜杠，断言前统一成正斜杠再比
 
 Directory _tmpCache() {
   final d = Directory.systemTemp.createTempSync('mf_update_cache');
   return d;
 }
 
-/// 安装包落在 `<cache>/update/` 下（UpdateService 固定拼 /update）
 Directory _updateDir(Directory cache) {
   final d = Directory('${cache.path}/update');
   if (!d.existsSync()) d.createSync(recursive: true);

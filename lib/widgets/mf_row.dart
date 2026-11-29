@@ -2,24 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 
-/// MoneyFly 设置类页面统一的「一行」：图标 + 标题 +（可选）值/箭头/开关 +（可选）描述。
-///
-/// ## 为什么要有这个组件（而不是每页各写一份）
-/// 这个「一行」在 `settings_page.dart` / `kernel_page.dart` / `geo_update_page.dart`
-/// 里被复制了三份，而且都写成 `Container(height: 52)` —— **固定高度 + 内部可换行
-/// 的标题/描述**。在应用允许的最小窗口（380×620）下实测：
-///   · 一行里「值」最多占 150px、图标 28px、箭头 17px，留给「标题 + 描述」的
-///     宽度只有 ~94px；
-///   · 英文描述（如 DNS / 订阅 UA 说明）在 94px 里要折成十几行 → 一次设置页
-///     停留就抛出 **37 次 RenderFlex overflow**（中文也会，不只是英文）；
-///   · `geo_update_page.dart` 的那份连值的宽度上限和省略号都没有，更糟。
-///
-/// ## 现在的约定
-///   · 行高是**最小高度**（52），内容多就自己长高，不裁切、不溢出；
-///   · 标题单行省略；描述**独占一整行**（不再和值挤同一行），最多两行省略；
-///   · 值最多 [valueMaxWidth]，必要时可被压缩，箭头位置保持稳定。
-///
-/// 新增设置项请直接用它，不要再复制粘贴一份固定高度的 Row。
 class MFRow extends StatelessWidget {
   const MFRow({
     super.key,
@@ -34,30 +16,22 @@ class MFRow extends StatelessWidget {
     this.valueMaxWidth = 150,
   });
 
-  /// 左侧图标字符（emoji / 符号）
   final String icon;
 
-  /// 主标题（单行省略）
   final String title;
 
-  /// 描述：独占一行，最多两行（可选）
   final String? desc;
 
-  /// 右侧值（可选）
   final String? value;
 
-  /// 行尾自定义控件（如 Switch）
   final Widget? trailing;
 
-  /// 危险项（红色图标/标题）
   final bool danger;
 
-  /// 值前面是否显示红点（有新内容提示）
   final bool showDot;
 
   final VoidCallback? onTap;
 
-  /// 值的宽度上限；有描述时建议传小一点（默认 150，带描述的行会被压到 110）
   final double valueMaxWidth;
 
   @override

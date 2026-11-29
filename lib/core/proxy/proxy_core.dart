@@ -27,14 +27,8 @@ import '../../l10n/app_strings.dart';
 import 'conn_error.dart';
 export 'conn_error.dart';
 
-/// 首页三种模式：智能 / 全局 / TUN。
-///
-/// TUN 与「智能/全局」作为互斥入口并列（桌面端）：选 TUN 就是
-/// `tunMode = 'force'`，与设置页的「强制」**读写同一个设置键**，
-/// 不引入第二套状态，避免首页与设置页各说各话。
 enum HomeMode { smart, global, tun }
 
-/// 后台 isolate 入口：构建 mihomo YAML 配置。compute 要求顶层/静态函数。
 Map<String, dynamic> _buildConfigInIsolate(Map<String, dynamic> args) {
   final proxies = (args['proxies'] as List).cast<Map<String, dynamic>>();
   final nodes = proxies.map((m) => ProxyNode.fromClashMap(m)).toList();
@@ -68,78 +62,53 @@ Map<String, dynamic> _buildConfigInIsolate(Map<String, dynamic> args) {
   );
 }
 
-/// 容错解析端口设置：历史遗留/手工改过的配置可能把端口存成字符串，
-/// 直接用 `as num?` 会抛 TypeError（该处不在 try 内，会让连接整体失败）。
 int _asPort(dynamic v, int fallback) {
   if (v is num) return v.toInt();
   final p = int.tryParse(v?.toString().trim() ?? '');
   return p ?? fallback;
 }
 
-/// 测速后的节点切换策略（见 ConnectionController._applySwitchPolicy）
 enum _SwitchPolicy { none, best, auto }
 
-/// 连接状态
 enum ConnStatus { disconnected, disconnecting, testing, connecting, connected, reconnecting, error }
 
-/// 速率快照（流量统计 1s 一次，独立于 ConnectionController 的通知）
 class SpeedSnapshot {
   const SpeedSnapshot({this.upMbps = 0, this.downMbps = 0});
   final double upMbps;
   final double downMbps;
 }
 
-/// 代理核心抽象：各平台实现（macOS/Windows/Linux 走 mihomo CLI 子进程；
-/// Android 走原生 VpnService + libmihomo gomobile 库）
 abstract class ProxyCore {
-  /// 启动内核并加载配置
   Future<void> start(Map<String, dynamic> config);
 
-  /// 停止内核（断开）
   Future<void> stop();
 
-  /// 热切换模式（智能/全局）——走 Clash API，不断网
   Future<void> switchMode(bool smart);
 
-  /// 热切换节点——走 Clash API 改 selector
   Future<void> switchNode(String tag);
 
-  /// 通过内核测节点延迟(ms)：走 Clash API /proxies/{tag}/delay，用真实协议+
-  /// 隧道实测，UDP(hysteria2/tuic)与被墙 TCP 节点都能测准。失败/未运行返回 -1。
-  /// [url] 测速探测地址（设置页可改，默认 gstatic 204）。
   Future<int> testNodeDelay(String tag,
       {Duration timeout = const Duration(seconds: 5), String? url});
 
-  /// 热更内核日志级别（debug/info/warning/error）。未连接时为 no-op。
   Future<void> setKernelLogLevel(String level) async {}
 
-  /// 当前是否运行中
   bool get isRunning;
 
-  /// 最近一次错误
   String? get lastError;
 
-  /// 内核异常退出（非主动断开）回调 → 控制器自动重连
   VoidCallback? get onUnexpectedExit;
   set onUnexpectedExit(VoidCallback? cb);
 
-  /// 实时速率回调（MB/s）
   void Function(double upMbps, double downMbps)? get onTraffic;
   set onTraffic(void Function(double upMbps, double downMbps)? cb);
 
-  /// 释放资源
   void dispose();
 
-  /// 隧道/内核是否仍存活（回前台校验用）。
-  /// 默认返回 [isRunning]；平台实现可覆写为更可靠的探测（如 iOS 查扩展里的内核）。
   Future<bool> checkAlive() async => isRunning;
 
-  /// App 回到前台时的复位钩子：清理看门狗计数并给一段宽限期，避免刚恢复时
-  /// 网络仍在重连导致的误判。默认空实现。
   void onAppResumed() {}
 }
 
-/// 平台内核工厂
 class ProxyCoreFactory {
   static ProxyCore create() {
     // Android(VpnService) 与 iOS(NetworkExtension PacketTunnel) 共用同一实现：
@@ -150,52 +119,26 @@ class ProxyCoreFactory {
   }
 }
 
-/// 「启动时自动连接」的判定结果。
-///
-/// 为什么需要返回值：旧实现 `autoConnectIfEnabled()` 返回 void，开关开着却没连
-/// 上的每一种原因（没线路 / 账号门禁 / 已在连接）都只能靠状态里的 error 反推，
-/// 调用方没法给出**确定**的用户可见结果，也就没人发现「提前 return 让自动连接
-/// 整条死掉」这个 bug。现在判定结果是显式契约：每种结果要么已经产生可见反馈
-/// （连接状态机/门禁文案），要么由调用方补一句提示。
 enum AutoConnectOutcome {
-  /// 已真正发起连接（`connect()` 被调用过；成败由连接状态机与首页错误区展示）
   started,
 
-  /// 开关关：尊重用户选择，不做任何连接动作（这里静默 = 正确行为）
   disabled,
 
-  /// 本次启动已经判定过（门闩），不再重复连接
   alreadyTried,
 
-  /// 当前不在断开态（已连接/连接中/重连中）：目标已达成，无需动作
   busy,
 
-  /// 没有可用线路（订阅未到位/为空/拉取失败）：不连，且**不消费门闩** ——
-  /// 线路稍后到位（磁盘缓存/重试成功/回前台）时仍要补一次
   noNodes,
 
-  /// 账号门禁（到期/设备满/被禁用/未开通）：不发起建连，
-  /// 门禁文案已落到 [ConnectionController.error] 且首页有受限横幅
   blocked,
 }
 
-/// 内核「异常退出」后的处置决策（纯逻辑，便于单元测试）
 enum CrashRecoveryAction {
-  /// 自动拉起内核：与用户偏好无关，客户端自身故障必须自愈
   recover,
 
-  /// 放弃自动恢复，如实报错并把决定权交回用户
   giveUp,
 }
 
-/// 内核异常退出处置纯函数（无副作用，可单测）：
-/// - 已熔断（10 分钟内反复崩溃）→ giveUp：否则「能启动但几秒后必崩」的内核
-///   会陷入 connect→崩→reconnect 的无限循环，每轮都动系统代理与通知；
-/// - 用户开了自动重连 → 沿用 reconnectTimes 额度（行为与旧版一致）；
-/// - 用户关了自动重连 → **仍然**允许内核崩溃自愈，额度 [maxKernelRecover]。
-///   这是关键差异：autoReconnect 管的是「网络/节点原因断开后要不要自动重连」，
-///   而内核进程消失是客户端自身故障 —— 停在那里等于让用户「只能直连、
-///   App 一声不吭」（2026-09-10 内核 code=1 静默退出后 count=0，一次没重试）。
 CrashRecoveryAction decideCrashRecovery({
   required bool autoReconnect,
   required bool burst,
@@ -213,7 +156,6 @@ CrashRecoveryAction decideCrashRecovery({
 }
 
 
-/// 全局连接控制器：状态机 + 自动测速选优 + 断线重连 + 后台测速
 class ConnectionController extends ChangeNotifier {
   ConnectionController._() {
     _wireCore();
@@ -231,20 +173,12 @@ class ConnectionController extends ChangeNotifier {
 
   ProxyCore _core = ProxyCoreFactory.create();
 
-  /// 测试缝：替换内核实现（注入记录型内核桩），并重新挂上回调。
-  ///
-  /// 为什么需要：测试环境没有 mihomo 二进制，`connect()` 必然在内核启动处失败，
-  /// 「自动连接到底有没有真的发起」就只剩下「有没有留下 error」这种间接且不唯一
-  /// 的副作用可判（error 也可能来自订阅/门禁路径）。注入桩后，
-  /// 「connect() 是否推进到了启动内核」变成可直接断言的事实。
-  /// 生产代码不得调用。
   @visibleForTesting
   void debugSetCore(ProxyCore core) {
     _core = core;
     _wireCore();
   }
 
-  /// 内核回调接线（构造与测试注入内核后都必须执行）。
   void _wireCore() {
     _core.onUnexpectedExit = onDisconnectedUnexpectedly;
     _core.onTraffic = _onTraffic;
@@ -255,96 +189,48 @@ class ConnectionController extends ChangeNotifier {
   ProxyNode? current;
   String? error;
 
-  /// 最近一次连接失败的类型（首页错误区按类型给不同引导；非错误态为 none）
   ConnErrorKind errorKind = ConnErrorKind.none;
 
-  /// 测速探测地址（设置页可改；内核 delay 测试用，默认谷歌 204）。
-  /// 默认值收敛到 [SettingsStore.defaultTestUrl]：它同时也是「旧 http 默认值」
-  /// 迁移的判据（见 SettingsStore.legacyHttpTestUrl），两处必须是同一个常量。
   static const defaultTestUrl = SettingsStore.defaultTestUrl;
   String testUrl = defaultTestUrl;
 
-  /// 当前测速方式（设置页可切；**默认 TCP 测速**，用户可自行切到内核测速）。
-  ///
-  /// Shadowrocket 的 Ping/Connect 对应关系：
-  /// - [SpeedTestMode.tcp]（Ping，默认）：只测 `服务器:端口` TCP 握手，快但会假阳性；
-  /// - [SpeedTestMode.kernel]（Connect）：内核真的通过节点发请求，保证可用。
   SpeedTestMode speedTestMode = defaultSpeedTestMode;
 
-  /// **产出当前列表里那些延迟数字的**测速方式 + 时刻。
-  ///
-  /// 与 [speedTestMode] 分开的原因：用户切换方式后，列表里旧的数字是另一种
-  /// 方式测出来的，两者不可比。切换时 [applySettings] 会**清空全部延迟**
-  /// 并把这里置空，界面上绝不会把两种方式的数字混着展示
-  /// （另：`lastSpeedTestMode` 也用于 UI 显示「本次数字是怎么来的」）。
   SpeedTestMode? lastSpeedTestMode;
 
-  /// 最近一次测速失败的**可展示原因**（内核测速启动失败/平台不支持等）。
-  ///
-  /// 存在的意义就是「绝不静默失败」：内核测速不可用时宁可明确报错，
-  /// 也不悄悄退回 TCP 去给用户一个假延迟。
   String? speedTestError;
 
   bool smartMode = true;
 
-  /// 桌面端当前 TUN 策略：'off'（仅系统代理）/ 'auto' / 'force'。
-  /// 移动端恒为 'auto' —— VpnService / PacketTunnel 本身就是 TUN，
-  /// 没有「不开 TUN」这个选项。
   String tunMode = 'off';
 
-  /// 该平台是否有「TUN 模式」这个入口（桌面才有；移动端 TUN 是必需的）。
   bool get supportsTun => Platform.isWindows || Platform.isMacOS;
 
-  /// TUN 是否正在承担全部流量（首页第三个按钮高亮用）。
   bool get tunActive => supportsTun && tunMode == 'force';
 
-  /// 首页三态之一。TUN 优先：TUN 开着时无论 rule/global 都算 TUN。
   HomeMode get homeMode {
     if (tunActive) return HomeMode.tun;
     return smartMode ? HomeMode.smart : HomeMode.global;
   }
 
-  /// Android 模式切换中（自动断开重连期间）：UI 显示「正在切换模式…」
-  /// 并禁用模式/连接按钮，避免用户误以为没反应再点触发竞态
   bool switchingMode = false;
 
   bool autoTest = true;
   bool autoReconnect = true;
   String? lastSpeedTestTime;
-  /// 用户是否手动切换过模式（智能/全局）。
-  /// true 后 applySettings 不再用设置里的 defaultMode 覆盖（首页选择优先）。
   bool _modeUserSet = false;
 
-  /// 用户手动选定的国家码（快速切换国家 / 托盘国家菜单后锁定）。
-  /// 非 null 时，后台测速和自动选优只在该国家范围内切换（允许换节点），
-  /// 不会跳到其他国家。与 [pinnedTag] 互斥。
   String? lockedCountry;
 
-  /// 用户手动固定的**节点** tag（在节点列表里点某个节点 = 固定它）。
-  ///
-  /// 非 null 时是「最强约束」：后台测速 / 自动选优 / 慢线回落一律不换节点
-  /// （测速只更新延迟数字），断开重连与重启后仍恢复到这个节点。
-  /// 只有三种情况会解除：用户点了别的节点、点了「自动选择最优」、
-  /// 或该节点在新订阅里消失。
   String? pinnedTag;
 
-  /// 启动时是否已经把「上次残留的强制 TUN」归一化过一次。
-  ///
-  /// 为什么需要：用户反馈「打开软件应该默认是智能模式」。旧行为会把上次会话
-  /// 的 `tunMode=force` 原样恢复，于是 App 一启动就停在 TUN（非管理员机器上
-  /// 还会立刻因为没提权而连不上）。唯一例外是「刚为 TUN 提权重启」那一次
-  /// （`pendingTunConnect`），它必须保留 force 才能续连。
   bool _tunStartupNormalized = false;
 
-  /// 测试钩子：复位「启动归一化」标记（生产代码不需要）
   @visibleForTesting
   void debugResetTunStartupNormalized() => _tunStartupNormalized = false;
 
-  /// 是否已从设置里恢复过一次持久化的选择（避免设置变更时反复覆盖内存态）
   bool _selectionLoaded = false;
 
-  /// 解除「固定节点 / 锁定国家」，回到全局自动选优（首页「自动选择最优」）。
-  /// 已连接时立刻测速并切换到全局最优。
   Future<void> unlockSelection() async {
     final hadPin = pinnedTag;
     pinnedTag = null;
@@ -360,8 +246,6 @@ class ConnectionController extends ChangeNotifier {
     }
   }
 
-  /// 点「国家」：锁定国家，只在该国范围内自动选最优（允许换节点）。
-  /// 与点「节点」（固定节点）互斥 —— 这里会解除节点固定。
   Future<bool> switchCountry(String code) async {
     final cc = code.toUpperCase();
     final candidates = nodes
@@ -377,8 +261,6 @@ class ConnectionController extends ChangeNotifier {
     return true;
   }
 
-  /// 持久化统一收敛到 SettingsStore.update(全局单写队列),
-  /// 不再各自 load→save,避免并发丢字段
   Future<void> _enqueueSettingsWrite(
       void Function(Map<String, dynamic>) mutate) async {
     try {
@@ -386,9 +268,6 @@ class ConnectionController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// 持久化「用户手动选定的节点」：既是上次使用的节点（lastSelectedTag，兼容
-  /// 旧数据），也是**节点固定**（pinTag）。两者一起写，重启后 connect 才能
-  /// 既恢复节点又恢复「不自动跳」的语义。
   Future<void> _persistSelection(ProxyNode node) =>
       _enqueueSettingsWrite((s) {
         s['lastSelectedTag'] = node.tag;
@@ -396,7 +275,6 @@ class ConnectionController extends ChangeNotifier {
         s.remove('lockCountry');
       });
 
-  /// 持久化「锁定国家」：pinTag 必须一并清掉，否则重启后节点固定会盖过国家锁
   Future<void> _persistCountry(String code, ProxyNode node) =>
       _enqueueSettingsWrite((s) {
         s['lastSelectedTag'] = node.tag;
@@ -411,8 +289,6 @@ class ConnectionController extends ChangeNotifier {
         s.remove('lockCountry');
       });
 
-  /// 连接前恢复用户的选择：固定节点优先 → 锁定国家（该国上次节点或该国最优）
-  /// → 上次手动选择的节点。节点已不在订阅里时顺手解除对应的固定/锁定。
   Future<ProxyNode?> _restoreSelection(List<ProxyNode> list) async {
     final pin = pinnedTag;
     if (pin != null && pin.isNotEmpty) {
@@ -443,7 +319,6 @@ class ConnectionController extends ChangeNotifier {
     return _restoreLastSelection(list);
   }
 
-  /// 从设置恢复上次手动选择的节点（仅当节点仍存在于当前订阅时）
   Future<ProxyNode?> _restoreLastSelection(List<ProxyNode> list) async {
     try {
       final s = await SettingsStore.instance.load();
@@ -456,13 +331,9 @@ class ConnectionController extends ChangeNotifier {
     return null;
   }
 
-  /// 后台测速中（已连接状态下并行测速；不阻塞连接，仅用于 UI 提示）
   bool speedTesting = false;
 
-  /// 订阅同步中（登录后拉取/刷新订阅）：直接反映 SubscriptionService 的
-  /// 拉取状态。UI 用它显示「正在同步订阅…」——同步是过程，不是错误。
   bool get syncingSubscription => SubscriptionService.instance.syncing.value;
-  /// 仅测试用：把「订阅同步中」置为真/假，用于验证主页布局不因同步提示位移。
   @visibleForTesting
   void setSyncingForTest(bool v) {
     SubscriptionService.instance.syncing.value = v;
@@ -470,9 +341,6 @@ class ConnectionController extends ChangeNotifier {
   }
 
 
-  /// 实时速率（MB/s）——由内核 /traffic 1s 推送。
-  /// 用独立 ValueNotifier：每秒更新只通知速率监听者（首页速率卡片），
-  /// 不触发整个 ConnectionController 重建（避免首页每秒全量 rebuild）。
   double upSpeedMbps = 0;
   double downSpeedMbps = 0;
 
@@ -496,19 +364,10 @@ class ConnectionController extends ChangeNotifier {
   }
   final ValueNotifier<SpeedSnapshot> speedNotifier = ValueNotifier(const SpeedSnapshot());
 
-  /// 真实出口国家码（连接后通过隧道 IP 定位实测，非节点名猜测）
   String? realCountry;
-  /// 出口定位重试用尽仍失败：UI 显示「检测失败，点按重试」——
-  /// 否则两个定位源都挂时会永远停留在「检测中…」。新一轮检测时清零。
   bool realCountryFailed = false;
-  /// 出口定位的代次：每次发起 +1，只有最新一次的结果才允许写入 —— 切国家时
-  /// 旧的在途定位（慢/命中缓存）完成后不会再把旧国家覆盖回来。
   int _geoEpoch = 0;
 
-  /// 连接成功后实测出口国家（失败不抛出，不阻塞连接）。
-  /// [force] 切换节点/国家后出口已变，强制重查（绕过 GeoLookup 的 TTL 缓存）。
-  /// 最多尝试 3 次（间隔 3s）：刚建立的隧道首个外呼可能因链路未就绪而失败，
-  /// 短重试显著提高成功率；全部失败置 [realCountryFailed]（UI 可点按重试）。
   Future<void> refreshRealCountry({bool force = false}) async {
     if (status != ConnStatus.connected) return;
     final epoch = ++_geoEpoch; // 本次代次；被后续调用超越即作废
@@ -559,7 +418,6 @@ class ConnectionController extends ChangeNotifier {
     }
   }
 
-  /// 从设置项同步连接行为（设置页 / 启动时调用）
   void applySettings(Map<String, dynamic> s) {
     // 首次加载时恢复持久化的「固定节点 / 锁定国家」（之后以内存态为准，
     // 避免设置变更把用户刚做的选择覆盖回去）
@@ -633,7 +491,6 @@ class ConnectionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 首页自动测速开关（带通知，保证 UI 即时刷新；持久化，重启后保留）
   void setAutoTest(bool v) {
     autoTest = v;
     notifyListeners();
@@ -648,51 +505,26 @@ class ConnectionController extends ChangeNotifier {
   Timer? _wakeLockTimer;
   int _reconnectCount = 0;
   int _epoch = 0;
-  /// 「启动时自动连接」每启动一次只尝试一次的门闩（详见 [autoConnectIfEnabled]）。
-  /// 置位时机：真正发起 connect() / 开关为关 / 账号门禁 / 已在连接；
-  /// 「没有可用线路」会把它退回 false（等线路到位再补一次）。
-  /// [resetForLogout] 会复位（换账号后重新给一次机会）。
   bool _autoConnectTried = false;
 
-  /// 测试钩子：复位「启动自动连接」的一次性门闩（生产代码不需要）
   @visibleForTesting
   void debugResetAutoConnectLatch() => _autoConnectTried = false;
 
-  /// 自动重连次数上限（来自设置 `reconnectTimes`，1~10，默认 3）。
-  /// 旧实现硬编码 3，用户改了设置也不生效。
   int _maxReconnect = 3;
 
-  /// 「连接稳定存活」后才把 [_reconnectCount] 清零的延时器。
-  /// 旧实现一连上就清零，导致「能启动但几秒后必崩」的内核（端口/锁冲突、
-  /// TUN 失败、被 OOM 或安全软件杀掉）陷入 connect→崩→reconnect 的无限循环，
-  /// 每轮都带系统代理 apply/restore 与通知，既费电又制造「关了又自己连上」。
   Timer? _stableResetTimer;
   static const _stableResetAfter = Duration(seconds: 60);
 
-  /// 短时间内异常退出的时间戳（熔断用）：10 分钟内反复崩溃 → 放弃自动重连
   final List<DateTime> _unexpectedExitAt = [];
   static const _exitWindow = Duration(minutes: 10);
   static const _exitBurstLimit = 5;
 
-  /// 内核进程「异常消失」的自愈次数（本轮链条内）。
-  ///
-  /// 与用户偏好 [autoReconnect] **解耦**：autoReconnect 管的是「网络/节点原因
-  /// 断开后要不要自动重连」，而内核进程消失属于客户端自身故障 —— 静默停下
-  /// 等于让用户「整机只能直连、App 一声不吭」。实测 2026-09-10 内核 code=1
-  /// 静默退出后 `count=0`（一次都没重试），用户一小时后又自己发现。
   int _kernelRecoverCount = 0;
 
-  /// 本轮重连链是否由「内核异常退出」触发。决定续链走自愈额度（不受
-  /// autoReconnect 门控）还是走用户的自动重连偏好。
   bool _crashRecoveryChain = false;
 
-  /// 内核崩溃自愈的次数上限（仅在 autoReconnect 关闭时生效；开着时沿用
-  /// 用户的 reconnectTimes 与 [_exitBurstLimit] 熔断，行为与旧版一致）。
   static const _maxKernelRecover = 3;
 
-  /// 是否还允许再自动拉起一轮（续链判定，用于 connect 失败后的下一轮）。
-  /// 熔断只在崩溃入口判一次（同一个 10 分钟窗口内已经判过），这里传 burst:false
-  /// —— 重连失败本身不会让「短时间反复崩溃」的计数增长。
   bool get _autoRetryAllowed =>
       decideCrashRecovery(
         autoReconnect: autoReconnect,
@@ -704,9 +536,6 @@ class ConnectionController extends ChangeNotifier {
       ) ==
       CrashRecoveryAction.recover;
 
-  /// 各平台内核工作目录（geo 数据与 config 同目录，mihomo 按默认文件名加载）：
-  /// - 桌面：CLI workDir（系统临时目录 moneyfly_core）
-  /// - Android/iOS：filesDir/work（MoneyFlyVpnService 同一内核目录）
   Future<String?> _geoWorkDir() async {
     if (Platform.isAndroid || Platform.isIOS) {
       final support = await LocalPaths.supportDir(); // Android = filesDir
@@ -723,9 +552,6 @@ class ConnectionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 列表整体替换后，把 current 重指向同 tag 的新实例（消除陈旧引用：
-  /// 否则 current 停留在旧实例，延迟/在线状态与列表长期不一致）；
-  /// 当前 tag 已不在新列表 → 清 current，并联动清理已失效的国家锁。
   void _retargetCurrent() {
     final c = current;
     if (c == null) return;
@@ -739,8 +565,6 @@ class ConnectionController extends ChangeNotifier {
     _dropLockIfCountryGone();
   }
 
-  /// 固定节点已不在当前列表（订阅下架/换源）→ 解除固定，
-  /// 否则会一直尝试连一个不存在的线路（内核里也没有该 outbound）。
   void _dropPinIfNodeGone() {
     final pin = pinnedTag;
     if (pin == null) return;
@@ -751,8 +575,6 @@ class ConnectionController extends ChangeNotifier {
     }
   }
 
-  /// 锁定国家已无任何节点（订阅下架/换源）→ 解除锁，
-  /// 避免 UI 显示"锁定 A"但自动选优/回落逻辑已悄悄离开该国。
   void _dropLockIfCountryGone() {
     final lc = lockedCountry;
     if (lc == null) return;
@@ -762,9 +584,6 @@ class ConnectionController extends ChangeNotifier {
     }
   }
 
-  /// 新列表节点若本身无测速结果（latencyMs<0），且旧列表存在同 tag 且测过
-  /// 延迟（latencyMs>=0），则沿用旧测速值 —— 测速结果保留到下次真正测速，
-  /// 不被订阅/配置刷新冲掉。自带测速结果的新节点（内核/纯 TCP 回填）不动。
   List<ProxyNode> _carryMeasuredLatency(
       List<ProxyNode> fresh, List<ProxyNode> prev) {
     if (fresh.isEmpty || prev.isEmpty) return fresh;
@@ -777,14 +596,6 @@ class ConnectionController extends ChangeNotifier {
     return fresh;
   }
 
-  /// 订阅定时/启动刷新结果接入（覆盖旧节点配置）。
-  ///
-  /// 已连接且当前线路不在新订阅列表中时保持现状不替换：内核仍按旧配置运行，
-  /// 直接替换会让 UI 丢掉当前线路或被误判离线、打断正在使用的连接；
-  /// 连接建立过程中（connecting/testing 等瞬态）也不动列表，避免与 connect()
-  /// 读取当前节点竞态；断开状态下则无条件覆盖。
-  /// 空列表：账号受限（到期/停用/禁用）时订阅已失效 → 清空展示，绝不显示老
-  /// 配置；正常账号的空列表多为解析失败/临时抖动 → 保留可用线路（离线兜底）。
   Future<void> applySubscriptionNodes(List<ProxyNode> fresh) async {
     if (fresh.isEmpty) {
       final acc = AccountService.instance;
@@ -810,18 +621,6 @@ class ConnectionController extends ChangeNotifier {
     await loadNodes(fresh);
   }
 
-  /// 启动时自动连接（设置 autoConnect=true 时由首页在**拿到线路后**调用）。
-  ///
-  /// 语义（每次启动最多真正发起一次连接）：
-  /// - 开关为 false → 绝不连接（返回 [AutoConnectOutcome.disabled]）；
-  /// - 开关为 true 且**有可用线路**（无论来自网络订阅还是磁盘缓存）→ 必然
-  ///   `connect()` 一次（返回 [AutoConnectOutcome.started]）；
-  /// - 门闩 [_autoConnectTried] 保证不重复连接，但**只在真的发起连接、或开关
-  ///   明确关闭、或账号门禁/已在连接时**才置位；「没有线路」不置位，否则
-  ///   冷启动那一瞬间的空列表会白白吃掉整次启动的自动连接机会
-  ///   （旧实现在 `nodes.isNotEmpty` 判断**之后**就置了门闩，这也是它脆的一环）；
-  /// - 门闩在**第一个 await 之前**占位：首页的启动、回前台、下拉刷新可能并发
-  ///   到达，不占位就会有两个调用各自走完判定 → 双开 [connect] → 双开内核。
   Future<AutoConnectOutcome> autoConnectIfEnabled() async {
     if (_autoConnectTried) return AutoConnectOutcome.alreadyTried;
     if (status != ConnStatus.disconnected) {
@@ -865,7 +664,6 @@ class ConnectionController extends ChangeNotifier {
     return AutoConnectOutcome.started;
   }
 
-  /// WakeLock：连接/重连时短暂持有（<5s），防止 Doze 打断握手
   void _acquireWakeLock() {
     if (!Platform.isAndroid) return;
     _wakeLockTimer?.cancel();
@@ -880,10 +678,6 @@ class ConnectionController extends ChangeNotifier {
     try { WakelockPlus.disable(); } catch (_) {}
   }
 
-  /// 连接（Hiddify 模式）：立即启动内核 → 已连接 → 后台自动测速切换最优节点。
-  /// 测速绝不阻塞连接：点连接立刻生效，测速在后台并行，完成后自动切换更优节点。
-  /// [fromReconnect] 由断线重连调度发起：失败时继续重试（不中断重连链）。
-  /// _epoch 守卫：连接过程中用户断开/再次连接时，旧流程的结果不再覆盖状态
   Future<void> connect({bool runSpeedTest = true, bool fromReconnect = false}) async {
     // 收掉「测速专用内核」（若有）：真连接期间内核测速直接复用连接中的内核，
     // 临时探测实例没有存在意义，留着白占内存与一个 socket 端口。
@@ -1161,18 +955,6 @@ class ConnectionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 统一测速入口：**按用户选定的测速方式**分流（设置页可切，默认 TCP 测速）。
-  ///
-  /// - [SpeedTestMode.tcp]（TCP 测速 / Ping，默认）：始终走纯 TCP 探测，
-  ///   即使已连接也不会偷偷换成内核实测（用户的选择必须被尊重）。
-  /// - [SpeedTestMode.kernel]（内核测速 / 真连接，用户可选）：
-  ///   1. 已连接且内核在跑 → 直接走内核 Clash API delay（复用连接中的内核）；
-  ///   2. 未连接（桌面端）→ 拉起**测速专用临时内核**再测（可取消、空闲自动回收）；
-  ///   3. 移动端（内核在系统隧道进程里，App 起不了第二个）或临时内核启动失败
-  ///      → 抛 [KernelProbeException]，由调用方明确提示用户「先连接」，
-  ///      **绝不静默退回 TCP**。
-  ///
-  /// [onEach] 每测完一个节点即回调 (tag, 延迟, 在线)，供上层实时回填 UI。
   Future<List<ProxyNode>> testAllNodes(List<ProxyNode> list,
       {void Function(int done, int total)? onProgress,
       void Function(String tag, int latencyMs, bool online)? onEach,
@@ -1189,10 +971,6 @@ class ConnectionController extends ChangeNotifier {
         onProgress: onProgress, onEach: onEach, shouldStop: shouldStop);
   }
 
-  /// 桌面端内核测速（未连接时）：拉起临时探测内核 → 并发 delay → 结果回填。
-  ///
-  /// 失败（平台不支持 / 找不到内核二进制 / 内核起不来）一律抛
-  /// [KernelProbeException]，调用方负责把原因显示给用户。
   Future<List<ProxyNode>> _testViaProbeKernel(List<ProxyNode> nodes,
       {void Function(int done, int total)? onProgress,
       void Function(String tag, int latencyMs, bool online)? onEach,
@@ -1221,15 +999,8 @@ class ConnectionController extends ChangeNotifier {
     );
   }
 
-  /// 内核测速超时（毫秒口径与设置页/clash delay 的 timeout 参数一致）。
   static const speedTestTimeout = Duration(seconds: 5);
 
-  /// 内核 delay 并发跑一批节点（连接中的内核与临时探测内核共用这一段）。
-  ///
-  /// 并发上限 16：内核本身可处理更多，但每个 delay 都是一次**真实建连 +
-  /// 一次 HTTP 往返**（走远端节点），并发过高会让远端按 IP 限速/封禁，
-  /// 也让本机短暂占满 socket/FD（实测 100 并发时内核日志里开始出现
-  /// `dial tcp: cannot assign requested address`）。
   Future<List<ProxyNode>> _delayAllViaKernel(
     List<ProxyNode> nodes,
     Future<int> Function(String tag) probe, {
@@ -1279,10 +1050,6 @@ class ConnectionController extends ChangeNotifier {
     return result;
   }
 
-  /// 经内核并发测各节点延迟（**当前已连接的**内核；限流，避免一次性打爆内核）。
-  /// 测速在**副本**上进行：绝不把结果就地写进传入列表的元素 —— 否则
-  /// 断开/切网瞬间在途测速会把 UI 正在用的节点整批标成 offline（epoch
-  /// 守卫只能阻止"整体替换"，挡不住"元素已被逐个改写"）。
   Future<List<ProxyNode>> _testViaKernel(List<ProxyNode> nodes,
       {void Function(int done, int total)? onProgress,
       void Function(String tag, int latencyMs, bool online)? onEach,
@@ -1297,20 +1064,10 @@ class ConnectionController extends ChangeNotifier {
     );
   }
 
-  /// 测速串行化：同一时刻只跑一轮测速。旧实现是「忙就直接 return」，
-  /// 于是连接后自动跑的后台测速会**静默吃掉**用户手动点的测速 ——
-  /// 用户看到的是「点了 ⚡ 只弹了个提示、延迟一个没变、也没有进度」。
   Future<void>? _speedTestInFlight;
 
-  /// 测速代次：新一轮测速一开始就自增，让在跑的那轮尽快收尾（其结果作废）。
   int _speedTestGen = 0;
 
-  /// 统一测速入口（节点页 ⚡ / 首页 ⚡ / 后台自动测速都走这里）。
-  ///
-  /// [tags] 非空 = **只测这些节点**（节点页搜索/筛选后），null = 测全部。
-  /// [userInitiated] true = 用户主动点的：即使已有测速在跑也会**排队执行**，
-  ///   并先让在跑的那轮收尾（通常几百毫秒内），绝不静默丢弃请求。
-  /// 返回**实际测过的节点数**（0 = 一个都没测，调用方不要谎报"已完成"）。
   Future<int> speedTest({
     Set<String>? tags,
     bool switchToBest = true,
@@ -1345,8 +1102,6 @@ class ConnectionController extends ChangeNotifier {
     }
   }
 
-  /// 执行一轮测速。[replaceAll] true=整体替换节点列表（测了全部），
-  /// false=只把被测节点替换回去（未测节点状态原样保留）。
   Future<int> _runSpeedTest(
     List<ProxyNode> targets, {
     required bool replaceAll,
@@ -1402,11 +1157,6 @@ class ConnectionController extends ChangeNotifier {
     }
   }
 
-  /// 测速后的切换策略：
-  /// - [none]：手动挑节点场景，只填延迟，不动当前线路
-  /// - [best]：直接切到实测最优（节点页 / 用户点「自动最优」）
-  /// - [auto]：连接后的后台测速，只在当前线路离线或明显更慢（>100ms）时才切，
-  ///   避免把用户手选的线路无谓地换掉
   Future<void> _applySwitchPolicy(
       _SwitchPolicy policy, List<ProxyNode> tested) async {
     if (policy == _SwitchPolicy.none) return;
@@ -1436,10 +1186,6 @@ class ConnectionController extends ChangeNotifier {
   }
 
 
-  /// 在 [tested] 中按 lockedCountry 过滤后选延迟最优节点。
-  /// 锁定国家无候选/无在线节点时返回 null（宁可不切换，也绝不跨国家跳）。
-  /// 用户固定了具体节点时**恒返回 null**：自动换线的所有调用点都以此为准，
-  /// 一处收敛，避免遗漏某条回落路径把用户的固定悄悄换掉。
   ProxyNode? selectBestRespectingLock(List<ProxyNode> tested) {
     if (pinnedTag != null) return null;
     if (lockedCountry == null) return SpeedTester.selectBest(tested);
@@ -1449,9 +1195,6 @@ class ConnectionController extends ChangeNotifier {
     return SpeedTester.selectBest(candidates);
   }
 
-  /// 测单个节点延迟(节点行"点一下测")：按选定的测速方式走
-  /// （内核测速＝已连接用当前内核 / 未连接用临时探测内核；TCP＝纯 TCP）。
-  /// 返回 ms(失败 -1)，不修改任何列表。
   Future<int> testOneNode(ProxyNode node) async {
     if (isPanelPseudoNode(node.tag, node.server)) return -1;
     if (speedTestMode == SpeedTestMode.tcp) {
@@ -1470,16 +1213,12 @@ class ConnectionController extends ChangeNotifier {
         .testDelay(node.tag, timeout: speedTestTimeout, url: testUrl);
   }
 
-  /// 手动重新测速并切换最优（首页「重新测速/自动最优」在已连接时走这里；
-  /// 只测速+热切换节点，不重启内核、不断网）
   Future<void> retest() async {
     if (nodes.isEmpty) return;
     // 用户主动触发（首页「重新测速/自动最优」）：排队执行，不被后台测速吃掉
     await speedTest(switchToBest: true, userInitiated: true);
   }
 
-  /// 实时测速通知节流：逐节点回填每来一次就 notifyListeners 会在千节点时
-  /// 触发上千次整页重建；这里≥100ms 才推一次（约 10fps，肉眼已是"实时"）。
   DateTime _lastLiveNotify = DateTime.fromMillisecondsSinceEpoch(0);
   static const _liveNotifyGap = Duration(milliseconds: 100);
 
@@ -1491,9 +1230,6 @@ class ConnectionController extends ChangeNotifier {
     }
   }
 
-  /// 把单个节点的测速结果就地回填进当前展示列表（实时 UI 用）。
-  /// [epoch] 守卫：断开/重连会自增 _epoch，本轮测速立即失效停止回填 ——
-  /// 绝不把正在拆除连接测出的 offline 结果写进用户在用的列表。
   void _mergeOneLatency(int epoch, String tag, int latencyMs, bool online) {
     if (epoch != _epoch) return;
     for (final n in nodes) {
@@ -1506,13 +1242,6 @@ class ConnectionController extends ChangeNotifier {
     _throttledNotify();
   }
 
-  /// 统一「实时测速」入口：逐节点回填 + 节流刷新，测完按需切最优。
-  /// - 节点页「⚡测速」、首页选择器「⚡测速」都走这里；
-  /// - [switchToBest] 已连接且允许时测完切到最优（节点页/自动选优 true；
-  ///   首页选择器手动挑节点时传 false，不打断用户选择）；
-   /// 手动重新测速（节点页 / 首页「⚡测速」）：[switchToBest] 已连接且允许时
-  /// 测完切到最优；[tags] 非空时只测这些节点（节点页筛选后）。
-  /// 返回实际测过的节点数。
   Future<int> retestAll({
     bool switchToBest = true,
     bool userInitiated = true,
@@ -1524,9 +1253,6 @@ class ConnectionController extends ChangeNotifier {
         onProgress: onProgress,
       );
 
-  /// 后台测速 + 自动切换最优节点（不阻塞连接；测速中保持已连接状态，
-  /// UI 通过 speedTesting 标记显示「测速中」）。
-  /// 尊重 [lockedCountry]：用户手动选了国家后，只在该国范围内选最优。
   Future<void> _autoSpeedTestAndSwitch(int epoch, {bool forceBest = false}) async {
     // 已有测速在跑（用户手动或上一轮后台）→ 跳过本轮，绝不与用户抢
     if (nodes.isEmpty || _speedTestInFlight != null) return;
@@ -1567,9 +1293,6 @@ class ConnectionController extends ChangeNotifier {
     _kernelRecoverCount = 0;
   }
 
-  /// 在途的内核停止任务（disconnect/resetForLogout 发起）。
-  /// connect 前 await 它，保证「旧内核停干净 + 系统代理已恢复」之后
-  /// 新内核才启动 —— 杜绝停/启并发（旧 stop 关掉新内核/误关新代理）。
   Future<void>? _stopInFlight;
 
   Future<void> disconnect() async {
@@ -1621,13 +1344,6 @@ class ConnectionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 切换节点（热切换；失败则提示；成功后重测真实出口国家）。
-  ///
-  /// [userInitiated] = true 表示**用户点了这个节点** → 固定该节点（pinnedTag）：
-  /// 后台测速/自动选优不再换节点，断开重连与重启后仍恢复它。
-  /// 点「国家」走 [switchCountry]（只锁国家、允许在国内换节点）；
-  /// 点「自动选择最优」走 [unlockSelection]。
-  /// 自动选优/回落调用时传 false，不改动用户的固定与锁定。
   Future<void> switchNode(ProxyNode node, {bool userInitiated = true}) async {
     if (userInitiated) {
       pinnedTag = node.tag;
@@ -1638,7 +1354,6 @@ class ConnectionController extends ChangeNotifier {
     await _applyNodeSwitch(node);
   }
 
-  /// 真正落地一次节点切换：内存态 + 内核热切换 + 出口国家重测。
   Future<void> _applyNodeSwitch(ProxyNode node) async {
     current = node;
     notifyListeners();
@@ -1658,16 +1373,6 @@ class ConnectionController extends ChangeNotifier {
     }
   }
 
-  /// 切换模式（智能/全局）
-  /// 首页三态切换：智能 / 全局 / TUN。
-  ///
-  /// - 智能 ↔ 全局：走 [toggleMode] 的热切换（桌面 PATCH /configs，Android 断连重连）；
-  /// - 涉及 TUN 的变化：TUN 是**建连期参数**（内核只在启动时读 tun 段），
-  ///   必须断开重连才生效。旧实现只落盘不重连 —— 界面切到 TUN、实际仍走系统
-  ///   代理，用户以为「TUN 开了却没接管全局」。
-  ///
-  /// 提权校验放在 UI 层（未提权先引导管理员重启）；这里只兜底拒绝：没有管理员
-  /// 权限时内核必然在建 tun 网卡那一步失败，切过去只会立刻报错。
   Future<void> switchHomeMode(HomeMode target) async {
     if (!supportsTun && target == HomeMode.tun) return;
     if (target == homeMode) return;
@@ -1739,7 +1444,6 @@ class ConnectionController extends ChangeNotifier {
     }
   }
 
-  /// Android 模式切换：断开后立即用当前（新）模式重连。
   Future<void> _modeRestartByReconnect() async {
     // 断开会清 lockedCountry（_clearState），但模式切换只是重启内核，
     // 用户锁定的国家/线路不应丢 —— 先记住，重连后若未恢复则补回。
@@ -1771,9 +1475,6 @@ class ConnectionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 热更内核日志级别（「内核日志」实时页用）：连接时即时生效并持久化，
-  /// 下次连接按该级别启动。返回是否**即时生效**（false = 只保存了设置，
-  /// 需重连后生效 → 调用方应提示用户，避免「改了没反应」被当成故障）。
   Future<bool> setKernelLogLevel(String level) async {
     var liveApplied = false;
     if (!Platform.isAndroid) {
@@ -1792,20 +1493,12 @@ class ConnectionController extends ChangeNotifier {
     return liveApplied;
   }
 
-  /// 网络环境变化（WiFi↔蜂窝切换）：已连接且内核在跑时，不重启内核，
-  /// 仅重新测速选优（内核的 TCP/UDP 连接会自动恢复，重启反而断流）。
-  /// 自动测速开关关闭时不做任何自动切换（切网不换用户当前线路）。
   void onNetworkChanged() {
     if (status != ConnStatus.connected || !_core.isRunning) return;
     if (!autoTest) return;
     unawaited(retest());
   }
 
-  /// 回前台时校验隧道是否还活着。
-  ///
-  /// iOS 上 PacketTunnel 扩展可能已被系统终止，而 Dart 看门狗在 App 后台时被
-  /// 挂起、收不到任何通知 → UI 会一直停在「已连接」。回到前台必须先主动查一次，
-  /// 不能等看门狗的下一个 5s 周期（它可能已经被系统冻结很久）。
   Future<void> verifyTunnelOnResume() async {
     if (status != ConnStatus.connected) return;
     // 先复位看门狗计数并给宽限期：刚回前台时网络可能仍在重连，
@@ -1830,7 +1523,6 @@ class ConnectionController extends ChangeNotifier {
     onDisconnectedUnexpectedly();
   }
 
-  /// 内核异常退出回调：未连接/用户主动断开时忽略，否则走重连或放弃
   void onDisconnectedUnexpectedly() {
     AppLog.kernel('unexpected exit, status=$status, autoReconnect=$autoReconnect, '
         'count=$_reconnectCount, recover=$_kernelRecoverCount');
@@ -1874,9 +1566,6 @@ class ConnectionController extends ChangeNotifier {
     _scheduleReconnect();
   }
 
-  /// 把内核侧错误摘要（含 `code=-9` 这类退出码）拼到用户可见的错误文案上。
-  /// 旧实现只显示「重连 N 次仍失败」这类通用文案，退出码与 stderr 只写进
-  /// app_log.txt，用户排查内核被杀必须自己进「日志中心」翻。
   String _withKernelReason(String base) {
     final raw = _core.lastError;
     if (raw == null || raw.trim().isEmpty) return base;
@@ -1886,9 +1575,6 @@ class ConnectionController extends ChangeNotifier {
     return '$base：$brief';
   }
 
-  /// TUN 启动失败的分类 → 可执行文案。
-  /// 旧实现不分原因，一律提示「请以管理员身份运行」，于是「同名虚拟网卡残留」
-  /// 与「驱动被安全软件拦」这两类非权限问题被掩盖，用户按提示提权后照样失败。
   String _tunFailureMessage(TunStartFailure failure) => switch (failure) {
         TunStartFailure.privilege => AppStrings.t('tun_fail_privilege'),
         TunStartFailure.adapterBusy => AppStrings.t('tun_fail_adapter_busy'),
@@ -1896,8 +1582,6 @@ class ConnectionController extends ChangeNotifier {
         _ => AppStrings.t('tun_fail_unknown'),
       };
 
-  /// 调度下一次重连（onDisconnectedUnexpectedly 与重连失败共用，
-  /// 保证链条连续：第 1 次失败 → 第 2 次 → 第 3 次 → 放弃）
   void _scheduleReconnect() {
     status = ConnStatus.reconnecting;
     notifyListeners();
@@ -1929,9 +1613,6 @@ class ConnectionController extends ChangeNotifier {
     speedNotifier.value = SpeedSnapshot(upMbps: upMbps, downMbps: downMbps);
   }
 
-  /// 后台定时测速（设置 testIntervalMin；仅已连接时运行，断开即停 → 省电）。
-  /// 受 [autoTest] 门控：用户关闭「自动测速/自动切换」后，不再周期性测速与
-  /// 自动换节点（手动「重新测速」与节点页测速不受影响）。
   void _startBackgroundTest(int intervalMin) {
     _bgTestTimer?.cancel();
     if (intervalMin <= 0 || !autoTest) return;

@@ -10,12 +10,6 @@ import os.log
 import Mihomelib
 #endif
 
-/// 直写 fd 的原始输出：不经 stdio / FileHandle 缓冲。
-///
-/// 为什么必须这样：内核静默死亡时（进程被 jetsam 杀掉 / Go fatal error 直接
-/// abort），任何「排队等会儿再写」的日志都留在内存里一起消失 —— 真机踩到的
-/// 现象就是轨迹永远停在最后一条、后面什么都没有。这里每次都是 write()，
-/// 写进内核页缓存，别的进程（App）立刻能读到。
 enum RawIO {
     static func write(_ fd: Int32, _ text: String) {
         guard fd >= 0 else { return }
@@ -37,17 +31,6 @@ enum RawIO {
     }
 }
 
-/// 隧道启动诊断轨迹。
-///
-/// 为什么需要：扩展跑在独立进程里，它的 os_log 用户看不到；而「内核日志」
-/// 只有在 mihomo 成功启动之后才会产出。一旦失败（扩展没起来 / 配置没拿到 /
-/// fd 取不到 / 内核启动报错 / 进程被杀），App 侧只能看到一个干巴巴的
-/// 「内核启动超时」，完全无法定位。这里把启动过程的每一步都记下来：
-///   1) 内存环形缓冲 → App 通过 sendProviderMessage("diag") 实时取（扩展活着时）
-///   2) App Group 的 tunnel.log → **每条同步直写**，扩展被杀也留得住
-///   3) App Group 的 go-stderr.log → 内核（Go）的 stdout/stderr 全接管到这里，
-///      Go 的 fatal error / panic 崩溃转储、logrus 输出都在里面
-///   4) 心跳 → 死亡时间点（配合 RSS：能直接区分「被内存杀掉」与「卡死」）
 enum TunnelDiag {
     private static let lock = NSLock()
     private static var memory: [String] = []
@@ -79,8 +62,6 @@ enum TunnelDiag {
         RawIO.write(diagFd, line + "\n")
     }
 
-    /// 心跳：只在启动窗口内落盘（20 次 ≈ 10s），之后只进内存环 ——
-    /// 足够覆盖「内核启动期被杀」这个场景，又不会把轨迹文件撑爆。
     private static var beatsOnDisk = 0
 
     static func heartbeat(seq: Int, rssMB: Double) {
@@ -95,8 +76,6 @@ enum TunnelDiag {
         if onDisk { RawIO.write(diagFd, line + "\n") }
     }
 
-    /// 当前轨迹（供 App 查询）。附上内核日志尾部 —— App Group 若失效，
-    /// 内核日志文件写不进去，这是唯一的获取途径。
     static var trace: String {
         lock.lock()
         defer { lock.unlock() }
@@ -107,7 +86,6 @@ enum TunnelDiag {
         return out
     }
 
-    /// 内核日志尾部（内存保留，避免 App Group 失效时完全看不到内核输出）
     private static var kernelRing: [String] = []
     private static let maxKernelRing = 120
     private static var kernelBytes = 0
@@ -129,20 +107,12 @@ enum TunnelDiag {
         RawIO.write(kernelFd, text.hasSuffix("\n") ? text : text + "\n")
     }
 
-    /// App Group 容器是否可用（不可用意味着共享配置/kernel.log 都拿不到）
     static var appGroupPath: String? { sharedContainer()?.path }
 
-    /// 内核（Go）stdout/stderr 的落盘路径（供 App 事后读取崩溃转储）
     static var stderrPath: String? {
         sharedContainer()?.appendingPathComponent("go-stderr.log").path
     }
 
-    /// 把本进程的 stdout/stderr 接管到 App Group 文件。
-    ///
-    /// Go 的 fatal error（runtime throw / OOM / 建线程失败）、goroutine panic、
-    /// logrus 输出**全部走 fd 2**，在扩展进程里没人接 → 现场直接蒸发。
-    /// 接管后这些内容会落盘，App 侧可读；顺带把「内核往 stdout 写」这件事
-    /// 变成写普通文件（永不阻塞），排除日志通道卡死的可能。
     private static var stdioCaptured = false
 
     static func captureStdio() {
@@ -164,7 +134,6 @@ enum TunnelDiag {
         log("内核 stdout/stderr 已接管 → go-stderr.log（Go 崩溃转储也会落这里）")
     }
 
-    /// 内核 stderr 文件尾部（崩溃转储 / 致命错误现场）
     static func stderrTail(lines: Int = 80) -> String {
         guard let path = stderrPath,
               let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
@@ -176,41 +145,15 @@ enum TunnelDiag {
     }
 }
 
-/// **用户态桥**：把 `packetFlow`（文档 API）与内核要读写的 fd 对接起来。
-///
-/// 为什么需要它（真机实测结论，v2.2.13 / iOS 16.6.1 / iPhone14,3）：
-///   `NEPacketTunnelFlow` 的 `_socket` ivar 类型是 `NSFileHandle` 且**恒为 nil**，
-///   也就是说这个 iOS 版本上 flow 走的是新的 `NEVirtualInterface` 后端，
-///   **根本不暴露 utun 的 fd** —— 社区常见的
-///   `packetFlow.value(forKeyPath: "socket.fileDescriptor")` 在这里无解
-///   （我们把 keyPath 扩到 13 条、轮询 49 次、还 kick 了 readPackets，全是 nil）。
-///
-/// 桥的做法：`socketpair(AF_UNIX, SOCK_DGRAM)` 造一对 fd，把其中一端交给内核，
-/// 另一端由本类在两个方向上搬运数据包：
-///   App → 隧道：`packetFlow.readPackets` → 加 4 字节地址族头 → `send()` 给内核
-///   内核 → App：`recv()` 到 4 字节头 + IP 包 → 去头 → `packetFlow.writePackets`
-/// 4 字节头是 sing-tun 在 Darwin 上的既定格式（`tun_darwin.go`：
-/// `packetHeader4 = {0,0,0,AF_INET}`、`PacketOffset = 4`），已核对源码。
-///
-/// 好处：只用**文档 API + BSD socket**，不再依赖任何会随 iOS 版本变化的私有结构。
-/// 代价：多一次用户态拷贝（实测吞吐仍远高于隧道本身带宽需求）。
 final class PacketBridge {
     private let flow: NEPacketTunnelFlow
-    /// 交给内核读写的那一端
     let kernelFd: Int32
-    /// 桥自己这一端
     private let bridgeFd: Int32
     private var running = true
     private let queue = DispatchQueue(label: "top.moneyfly.tunnel.bridge")
     private var outPackets = 0   // App → 内核
     private var inPackets = 0    // 内核 → App
     private var dropped = 0
-    /// 内核就绪前只排空 packetFlow、不投喂数据包。
-    ///
-    /// 两个目的：
-    /// 1) 内核起来之前它自己的收发环还没跑，投进去只是白占 socketpair 缓冲；
-    /// 2) 关键：**内核第一条数据包必须发生在「出站已绑定物理接口」的配置生效之后**，
-    ///    否则内核可能对着自己的隧道发起出站连接 → 自环（真机实测过静默暴毙）。
     private var gateOpen = false
 
     func openGate() { gateOpen = true }
@@ -244,7 +187,6 @@ final class PacketBridge {
         "桥统计：App→内核 \(outPackets) 包 / 内核→App \(inPackets) 包 / 丢弃 \(dropped)"
     }
 
-    /// 内核 → App：从桥这一端读「4 字节头 + IP 包」，去头后写回隧道
     private func bridgeLoop() {
         var buf = [UInt8](repeating: 0, count: 65_536)
         while running {
@@ -265,7 +207,6 @@ final class PacketBridge {
         }
     }
 
-    /// App → 内核：读隧道里的包，加 4 字节地址族头后交给内核
     private func pumpFromFlow() {
         flow.readPackets { [weak self] packets, protocols in
             guard let self, self.running else { return }
@@ -290,35 +231,19 @@ final class PacketBridge {
         }
     }
 
-    /// sing-tun 在 Darwin 上每个包前面都带 4 字节地址族头
     static let headerLength = 4
 }
 
-/// iOS 上的 mihomo 宿主：Packet Tunnel Provider 扩展。
-///
-/// 为什么必须在这里跑内核：iOS 沙箱禁止 App 建 utun 接口，只有拥有
-/// `packet-tunnel-provider` entitlement 的 NetworkExtension 才能拿到隧道。
-/// 所以内核以 gomobile 静态库（Mihomelib.xcframework）形式跑在本扩展进程内，
-/// TUN fd 由 `packetFlow` 提供 —— mihomo 的 sing-tun 在 `FileDescriptor != 0`
-/// 时会直接复用该 fd（sing-tun/tun_darwin.go），无需 root、无需自建接口。
-///
-/// 与 App 的分工：
-/// - App：生成 config.yaml → 写入 App Group 共享目录 → 起隧道；
-/// - 扩展：读 config.yaml → 下发网络参数 → 取 fd → 启动内核 → 抽日志到共享文件；
-/// - 控制面（切节点/测速/流量）：App 直连扩展内内核的 Clash API 127.0.0.1:<apiPort>。
 class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private let log = OSLog(subsystem: "top.moneyfly.app.tunnel", category: "tunnel")
 
-    /// 用户态桥（直连 fd 拿不到时启用；stopTunnel 时要关掉，否则 fd 泄漏）
     private var bridge: PacketBridge?
     private let appGroupId = "group.top.moneyfly.app"
 
     private var logPump: DispatchSourceTimer?
     private let logQueue = DispatchQueue(label: "top.moneyfly.tunnel.logpump")
 
-    /// 网络路径监控：换网（WiFi↔蜂窝）时热更新内核的出站绑定接口。
-    /// 不做这件事的话，绑定会停留在旧网卡上，换网后内核直接连不出去。
     private var pathMonitor: NWPathMonitor?
     private var boundInterface: String?
     private var apiPort = 9090
@@ -483,8 +408,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
 
-    /// 失败时把「内核 stderr（含 Go 崩溃转储）」与内存数据接进轨迹 ——
-    /// App 侧只能读到轨迹文件，这是把内核现场带出去的唯一途径。
     private func attachCrashContext() {
         TunnelDiag.log("失败时 RSS=\(Self.rssText())")
         let tail = TunnelDiag.stderrTail(lines: 80)
@@ -498,8 +421,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
     // MARK: - 进程自检（内存 / 心跳 / 物理接口）
 
-    /// 本进程常驻内存（MB）。这是 jetsam（iOS 的内存杀手）唯一看的东西：
-    /// 扩展的内存上限远低于 App，内核几个大分配就能顶上去 → 静默被杀。
     static func residentMB() -> Double {
         var info = mach_task_basic_info()
         var count = mach_msg_type_number_t(
@@ -520,9 +441,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     private var heartbeatThread: Thread?
     private var heartbeatStop = false
 
-    /// 心跳线程：进程还活着就每 0.5s 往轨迹里写一条（带内存）。
-    /// 一旦轨迹里心跳断了，就是「进程在那一刻消失」的铁证 —— 死因再看 RSS
-    /// 是涨上去的（内存被杀）还是平的（崩溃/被系统判定无响应）。
     private func startHeartbeat() {
         guard heartbeatThread == nil else { return }
         heartbeatStop = false
@@ -561,12 +479,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         heartbeatThread = nil
     }
 
-    /// 物理接口候选：UP、有 IP 地址、且不是隧道/回环/虚拟网卡。
-    ///
-    /// 为什么必须自己找：iOS 扩展里系统默认路由指向**我们自己的隧道**，
-    /// 内核（以及任何「连一下公网再看本地地址」的探测）都会认为自己该走隧道，
-    /// 于是把出站绑到隧道上 → 自环。只有把真实网卡枚举出来才能知道该绑谁。
-    /// 顺序：en*（WiFi/以太网）→ pdp_ip*（蜂窝）→ 其余。
     static func interfaceCandidates() -> [String] {
         var names: [String] = []
         var ifaddr: UnsafeMutablePointer<ifaddrs>?
@@ -596,15 +508,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         return banned.contains { name.hasPrefix($0) }
     }
 
-    /// 内核出站要绑定的**物理**接口名（en0 / pdp_ip0 …）。
-    /// 先看 Network.framework 当前路径，再用 getifaddrs 兜底。
-    /// 挑「真正在用的物理出口」接口名。
-    ///
-    /// 旧实现直接读 `NWPathMonitor().currentPath.availableInterfaces.first`：
-    /// monitor 刚创建、还没收到第一次 path update，`currentPath` 是初始值，
-    /// 在双卡机器上常常把 `pdp_ip0`（蜂窝）排第一。内核出站被绑到蜂窝口、
-    /// 而设备实际走 Wi-Fi → 所有 `dial tcp <节点>:443: i/o timeout`，
-    /// 表现就是「连上了但一个网页都打不开」（真机日志实证）。
     static func pickPhysicalInterface(timeout: TimeInterval = 1.5) -> String? {
         let monitor = NWPathMonitor()
         let queue = DispatchQueue(label: "moneyfly.path.pick")
@@ -637,8 +540,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         return fallback
     }
 
-    /// 把 YAML 里的 `external-controller:` 改写成 `127.0.0.1:<port>`。
-    /// 返回 nil 表示配置里没有该键（调用方会记一条告警）。
     static func rewritingControllerPort(_ yaml: String, port: Int) -> String? {
         var lines = yaml.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         guard let idx = lines.firstIndex(where: {
@@ -649,8 +550,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         return lines.joined(separator: "\n")
     }
 
-    /// 在配置顶层写入/覆盖 `interface-name`（追加在末尾：顶层键顺序无所谓，
-    /// 也避开首行的 YAML 文档标记或注释）。
     static func injectingInterfaceName(_ yaml: String, _ name: String) -> String {
         var lines = yaml.split(separator: "\n", omittingEmptySubsequences: false)
             .map(String.init)
@@ -666,8 +565,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         return lines.joined(separator: "\n")
     }
 
-    /// 只挑关键几行记进轨迹：出问题时能一眼看出内核到底吃到了什么配置
-    /// （fd 注入 / recvmsgx / mtu / 出站接口 / 栈），不用去猜。
     static func summarizeConfig(_ yaml: String) -> String {
         let keys = ["mode:", "log-level:", "log-level:", "interface-name:",
                     "auto-detect-interface:", "recvmsgx:", "mtu:", "stack:",
@@ -688,7 +585,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         return picked.joined(separator: " ")
     }
 
-    /// 从配置里抠出 Clash API 的 secret（网络切换时要带鉴权 PATCH /configs）
     static func extractSecret(from yaml: String) -> String {
         for raw in yaml.split(separator: "\n") {
             let line = String(raw)
@@ -699,8 +595,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         return ""
     }
 
-    /// 盯住网络路径：物理出口换了就热更新内核绑定（Clash API PATCH /configs，
-    /// mihomo 侧直接写 dialer.DefaultInterface，不断流、不重启内核）。
     private func startPathWatch() {
         guard pathMonitor == nil else { return }
         let monitor = NWPathMonitor()
@@ -746,10 +640,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         }.resume()
     }
 
-    /// 从**扩展进程内**访问内核 Clash API —— 决定性自检：
-    /// - 能连上（200/401 都算连上）→ 内核与 API 都正常，问题在 App↔扩展 的路径
-    /// - 连不上 → 内核没起来或 API 没监听
-    /// 这段结果会进诊断轨迹，App 侧失败时一并展示。
     private func probeApi(port: Int) {
         guard let url = URL(string: "http://127.0.0.1:\(port)/version") else { return }
         var req = URLRequest(url: url)
@@ -784,7 +674,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         completionHandler()
     }
 
-    /// App 通过 `NETunnelProviderSession.sendProviderMessage` 发来的消息
     override func handleAppMessage(_ messageData: Data,
                                   completionHandler: ((Data?) -> Void)?) {
         let cmd = String(data: messageData, encoding: .utf8) ?? ""
@@ -865,7 +754,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         let source: String
     }
 
-    /// `packetFlow` 上可能挂着底层 socket fd 的 keyPath（按历史/版本从常用到冷门）
     private static let flowFdPaths = [
         "socket.fileDescriptor",
         "socket.fd",
@@ -878,7 +766,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         "socket.fileDescriptor.fileDescriptor.fileDescriptor",
     ]
 
-    /// 少数版本把 fd 挂在 provider 自己身上
     private static let providerFdPaths = [
         "tunnelFileDescriptor",
         "_tunnelFileDescriptor",
@@ -886,27 +773,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         "packetFlow.socket.fileDescriptor",
     ]
 
-    /// 取隧道 fd：**轮询 + 多路径 + 运行时兜底 + 失败时打印真实结构**。
-    ///
-    /// 为什么不能像旧版那样「取一次、三条 KVC、失败就报错」：
-    /// 真机日志（TrollStore / iOS，v2.2.10）显示
-    ///     [320ms] setTunnelNetworkSettings 成功
-    ///     [321ms] socket.fileDescriptor / socket.fd / socket.fileDescriptor.fileDescriptor 全 nil
-    ///     [322ms] ✗ 内核启动失败: 无法获取隧道 fd
-    /// 三条路径都返回 nil 而**没有抛 NSUnknownKeyException**，说明 `_socket` 这个
-    /// ivar 是存在的、只是**值为 nil** —— `NEPacketTunnelFlow` 内部那个 socket 由
-    /// 系统在隧道真正 up 之后才**懒创建**，而我们比它早了 1ms 去取。
-    ///
-    /// 现在：轮询重试（默认 6s）→ 仍取不到就 kick 一次 `readPackets`（**文档 API**，
-    /// 会迫使内部 socket 建立）→ 再取不到就把 packetFlow / provider 的**真实 ivar
-    /// 结构**写进诊断轨迹，下一版可按图索骥，而不是继续猜。
-    ///
-    /// 注：取 fd 本身用私有 KVC，因此仅适用于侧载（TrollStore / 自签），不上 App Store。
-    /// 取得给内核用的 fd：**先试直连，再退回用户态桥**。
-    ///
-    /// - 直连：老 iOS / 某些机型上 `packetFlow` 会暴露 utun fd（省掉一次拷贝）；
-    /// - 桥：iOS 16.4+ 的 `NEVirtualInterface` 后端不再暴露 fd（本机实测），
-    ///   用 socketpair 自己搬运数据包。
     private func acquireKernelFd() throws -> (fd: Int32, bridge: PacketBridge?) {
         // 直连只做一次短探测（0.5s）：真机实测 iOS 16.6.1 上 `_socket` 恒为 nil，
         // 等久了只是白拖慢连接；但其它 iOS 版本上它可能一次就成（省掉一次用户态拷贝）
@@ -944,7 +810,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             + "packetFlow 与 provider 的真实结构已写入诊断轨迹）")
     }
 
-    /// 单次探测：先试已知 keyPath，再用 Objective-C runtime 兜底找 fd 形状的 ivar
     private func probeTunnelFd() -> FdHit? {
         for p in Self.flowFdPaths {
             if let fd = Self.intValue(of: packetFlow, keyPath: p), fd > 2 {
@@ -965,10 +830,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         return nil
     }
 
-    /// 用**文档 API** `readPackets` 踢一脚：内部 socket 只有在第一次读包时才会
-    /// 真正建立（这就是我们 1ms 取不到 fd 的原因）。
-    /// 代价：这一下可能吃掉极少量「刚进隧道」的包（TCP 会重传、DNS 会重试），
-    /// 属于一次性代价，且只在轮询 3 次仍失败时才做。
     private func kickPacketFlow() {
         packetFlow.readPackets { _, _ in
             TunnelDiag.log("kick 完成（readPackets 返回，socket 应已建立）")
@@ -977,18 +838,12 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
     // MARK: - 安全取属性（绝不因为 key 不存在而崩扩展）
 
-    /// 该 ivar 是否适合走 KVC（对象 / 数字 / 布尔）。
-    ///
-    /// struct（类型编码 `{...}`）、数组 `[...]`、联合与位域 `(...)` 走 KVC 会抛
-    /// `NSUnknownKeyException` —— Swift 捕获不到，会**直接把扩展干崩**。
-    /// 结构 dump 会遍历所有 ivar，所以必须先按类型编码过滤。
     private static func isKvcSafeIvar(_ ivar: Ivar) -> Bool {
         guard let encPtr = ivar_getTypeEncoding(ivar),
               let first = String(cString: encPtr).first else { return false }
         return "@cislqCISLQfdB".contains(first)
     }
 
-    /// 是否存在该 ivar（含沿父类链查找 `_name` / `name` 两种写法）
     private static func hasIvar(_ obj: AnyObject, _ name: String) -> Bool {
         var cls: AnyClass? = object_getClass(obj)
         while let c = cls {
@@ -1007,9 +862,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         return false
     }
 
-    /// 读一段属性路径：逐段检查「有 getter 或有同名 ivar」后再取值。
-    /// `value(forKeyPath:)` 对完全不存在的 key 会抛 NSUnknownKeyException（Swift
-    /// 捕获不到，直接把扩展干崩），所以这里必须自己逐段检查。
     private static func safeGet(_ obj: AnyObject, _ segment: String) -> Any? {
         if obj.responds(to: NSSelectorFromString(segment)) {
             return obj.value(forKey: segment)
@@ -1021,7 +873,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         return nil
     }
 
-    /// 取整型属性（支持 a.b.c 路径）
     private static func intValue(of obj: AnyObject, keyPath: String) -> Int32? {
         var current: AnyObject? = obj
         for seg in keyPath.split(separator: ".") {
@@ -1038,8 +889,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         return nil
     }
 
-    /// runtime 兜底：递归找「名字像 fd、值也像 fd」的 ivar（跨 iOS 版本自适应）。
-    /// 名字优先匹配 fd/fileDescriptor/socket，避免误取无关整型。
     private static func runtimeFindFd(in obj: AnyObject, depth: Int) -> Int32? {
         guard depth <= 3 else { return nil }
         var cls: AnyClass? = object_getClass(obj)
@@ -1075,7 +924,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         return nil
     }
 
-    /// 全部策略失败时，把真实结构写进诊断轨迹（下一版据此精确取 fd）
     private func dumpTunnelStructure() {
         TunnelDiag.log("—— packetFlow 结构（取不到 fd 时供定位）——")
         TunnelDiag.log(Self.describe(packetFlow, depth: 0))
@@ -1123,7 +971,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         return lines.joined(separator: "\n")
     }
 
-    /// 机型标识（诊断用：不同机型/系统版本的私有结构可能不同）
     private static func hardwareModel() -> String {
         var info = utsname()
         uname(&info)
@@ -1133,7 +980,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
 
-    /// 排除本机/内网段，避免 TUN 接管本机与局域网流量
     private static var localExcludedRoutes: [NEIPv4Route] {
         [
             NEIPv4Route(destinationAddress: "127.0.0.0", subnetMask: "255.0.0.0"),
@@ -1146,7 +992,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
     // MARK: - 目录与 geo
 
-    /// 扩展可写工作目录（config.yaml 与 cache.db 落这里）
     private func ensureHomeDir() -> String {
         let fm = FileManager.default
         let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -1158,16 +1003,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         return dir.path
     }
 
-    /// 把随扩展 bundle 分发的 geo 数据复制进工作目录（仅缺失时，幂等）。
-    /// 内核配置里 geo-auto-update=false，必须本地就位，否则 GEOSITE/GEOIP
-    /// 规则会让内核对 GitHub 发起下载（国内直连被墙 → 启动卡死）。
-    /// 内核启动前把离线数据落到它自己的 homeDir（仅缺文件或大小变化时才复制）。
-    ///
-    /// cn.mrs 是 iOS 智能分流的**关键**：GEOSITE,cn 的 succinct 匹配器启动期要
-    /// 申请约 74MB 堆（本机实测 HeapAlloc 峰值 74MB / RSS 167MB），而 iOS 网络扩展
-    /// 的内存上限只有几十 MB —— 真机表现就是内核刚起 200ms 就被系统杀掉，且日志一
-    /// 行都没有。.mrs 是 zstd+可直接查表的格式（实测规则数 111021、堆 +2MB），
-    /// 用 RULE-SET,cn 替代 GEOSITE,cn 后启动从 146ms/167MB 降到 15ms/50MB。
     private func seedGeoFiles(into home: String) {
         let fm = FileManager.default
         for name in ["country.mmdb", "geosite.dat", "cn.mrs"] {
@@ -1200,8 +1035,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
     // MARK: - 内核日志抽取
 
-    /// mihomo 的日志缓冲在扩展进程内，App 读不到 → 由扩展抽到 App Group 共享
-    /// 文件，App 侧「内核日志」页沿用 Android 的同一套读取逻辑。
     private func startLogPump() {
         stopLogPump()
         if TunnelDiag.appGroupPath == nil {

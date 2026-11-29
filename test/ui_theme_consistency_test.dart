@@ -23,8 +23,6 @@ void main() {
   setUp(() => ThemeController.instance.appearance = 'light');
   tearDown(() => ThemeController.instance.appearance = 'light');
 
-  /// 复刻 main.dart 的主题接线：外观模式决定用哪套 palette，
-  /// MaterialApp 会同时建 light/dark 两套（真实渲染的那套由 themeMode 决定）
   ThemeData themeOf(String appearance) {
     ThemeController.instance.appearance = appearance;
     final isDark = mfThemeOf(appearance).isDark;

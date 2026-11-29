@@ -13,15 +13,6 @@ import 'package:moneyfly/main.dart';
 import 'package:moneyfly/pages/profile/profile_page.dart';
 import 'package:moneyfly/theme/app_theme.dart';
 
-/// 「首页」与「我的」设备数字必须同源。
-///
-/// 用户实测反馈：客户 tracycheung0722@outlook.com 首页显示 7 台、「我的」显示 6 台。
-/// 根因是两页读**不同接口**：首页读 /user/subscribe（AccountService），
-/// 「我的」读 /users/dashboard-info（UserService），两个接口刷新时机不同，
-/// 设备增删后同一个客户就会看到差 1 的两个数字。
-///
-/// 现在的口径：「我的」页设备数字取 AccountService 的订阅信息（与首页同一来源），
-/// 并在进入本页时一并强刷。dashboard 只在订阅信息尚未就绪时兜底。
 
 Map<String, dynamic> _env(dynamic data) =>
     {'success': true, 'code': 0, 'message': '', 'data': data};

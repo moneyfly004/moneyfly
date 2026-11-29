@@ -172,10 +172,6 @@ void main() {
   });
 }
 
-/// 域名轮换整链验证：主域名连接失败 → 自动改打备用域名并记住它。
-///
-/// 用假的 HttpClientAdapter 模拟"主域名连不上、备用域名可用"，
-/// 覆盖 ApiClient 里真实使用的拦截器（buildServerFailoverInterceptor）。
 class _FailoverAdapter implements HttpClientAdapter {
   _FailoverAdapter({required this.deadHost});
 

@@ -10,43 +10,32 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../api/api_client.dart';
 import '../api/endpoints.dart';
-import '../api/gh_mirror.dart';
 import '../app_info.dart';
 import 'download_route.dart';
 import '../api/user_agent.dart';
 import 'app_log.dart';
 import 'single_instance.dart';
 
-/// macOS 就地安装的结果
 enum MacInstallResult {
-  /// 已替换 /Applications 里的 App 并拉起新版本
   installed,
 
-  /// 只能把安装包交给用户手动装（开发模式运行、或权限不足时的降级）
   openedExternally,
 
-  /// 安装包损坏（挂载失败 / 卷里没有 .app）—— 多半是下载不完整
   damaged,
 
-  /// 其它失败（复制失败、替换失败、权限不足……）
   failed,
 }
 
-/// 软件升级信息
 class UpdateInfo {
   final String latestVersion;
   final String? downloadUrl;
   final String? sizeText;
   final bool forced;
 
-  /// 与本机平台/架构匹配的那个安装包的文件名（下载落盘用它命名）
   final String? assetName;
 
-  /// 该安装包在 `SHA256SUMS*.txt` 里的校验值（拿不到则为空）
   final String sha256;
 
-  /// 该安装包的精确字节数（GitHub API 给的，用于判断**已缓存的包是否下完整**）。
-  /// 0 = 未知。
   final int sizeBytes;
 
   UpdateInfo({
@@ -66,18 +55,6 @@ class UpdateInfo {
     return latest.compareTo(cur) > 0;
   }
 
-  /// 当前版本是否低于「最低支持版本」→ 必须强制升级。
-  ///
-  /// 与 [isNewer] 的区别：`isNewer` 是「有新版可升级」（可选，可以点稍后）；
-  /// 这里低于最低支持版本时**不可跳过**（版本过旧、后端不再兼容，
-  /// 例如 2.2.40 的「套餐已被禁用」误报）。
-  ///
-  /// 阈值取「本地兜底 [AppInfo.minSupportedVersion]」与「服务端下发
-  /// [serverMinVersion]」中较大的那个：本地兜底保证离线时也不放行过旧版本，
-  /// 服务端下发让管理员**改一次配置**即可把旧版本强制升级到未来版本。
-  ///
-  /// 未读到真实版本（测试环境 / init 尚未完成）时一律返回 false：
-  /// 否则占位值 0.0.1 会让每个页面都弹出强制升级。
   static bool get belowMinSupported {
     if (!UpdateService.currentVersionKnown) return false;
     final cur = _parse(currentVersion);
@@ -101,20 +78,10 @@ class UpdateInfo {
   static String currentVersion = '0.0.1';
 }
 
-/// 软件升级服务：检测 GitHub Releases 最新版 → **后台下载匹配本机的安装包**
-/// → 点击「立即更新」直接调起安装器（对齐 mclash 的更新体验）。
-///
-/// 为什么不能只丢一个下载链接：
-/// - 用户得自己找对平台/架构的包（下错架构会启动即崩）；
-/// - 浏览器下载完还要手动找文件双击；
-/// - 下载中没有任何进度反馈。
-/// 现在这些都由客户端完成：挑包 → 预下载（带进度、校验 sha256）→ 调起安装器。
 class UpdateService {
   UpdateService._();
   static final UpdateService instance = UpdateService._();
 
-  /// 初始化：读取当前应用版本（flutter_test 环境跳过，避免平台通道挂起）
-  /// 并用真实包版本 + OS 特征串刷新 User-Agent
   Future<void> init() async {
     if (Platform.environment.containsKey('FLUTTER_TEST')) return;
     try {
@@ -127,31 +94,19 @@ class UpdateService {
     } catch (_) {}
   }
 
-  /// 是否已经读取到真实 App 版本（[init] 成功后为 true）。
-  /// 测试环境与初始化完成前为 false —— 此时不做强制升级判定。
   static bool currentVersionKnown = false;
 
-  /// GitHub Releases 最新版本信息（缓存 5 分钟）
   static UpdateInfo? _cacheInfo;
   static DateTime _cacheAt = DateTime.fromMillisecondsSinceEpoch(0);
 
-  /// 最近一次检查到的更新信息（弹窗用它拿版本号/体积/下载地址）
   static UpdateInfo? get lastInfo => _cacheInfo;
 
-  /// 是否有新版本（全局红点：底部「我的」tab、设置「版本更新」行共用）。
-  /// 启动后台检查与设置页手动检查都会刷新它。
   static final ValueNotifier<bool> hasUpdate = ValueNotifier(false);
 
-  /// 后台下载进度（0~1；null = 未在下载）
   static final ValueNotifier<double?> downloadProgress = ValueNotifier(null);
 
   static const String githubRepo = 'moneyfly004/moneyfly';
 
-  /// GitHub API 专用裸客户端（不经 [ApiClient]）。
-  /// 更新检测不能复用后端通道：ApiClient 会为每个请求注入
-  /// `Authorization: Bearer <登录 token>`，GitHub 对无效 Bearer 一律返回 401
-  /// （实测日志 Bad credentials）→ 检测永远失败、UI 误报「已是最新版本」。
-  /// 这里不带任何登录态，只带 UA 直连 GitHub。
   static final Dio _ghDio = Dio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 12),
@@ -164,29 +119,21 @@ class UpdateService {
     ),
   );
 
-  /// 上一次 check() 是否**因为失败**而没拿到结果（网络全不通 / 面板不可用），
-  /// 与「已是最新版本」是两件事：UI 必须据此显示「检查更新失败」而不是「已是最新」。
   bool lastCheckFailed = false;
 
-  /// 测试缝：替换 GitHub 裸客户端（单测用假适配器覆盖「直连不通 → 走镜像」分支）
   @visibleForTesting
   static Dio? debugGhDio;
 
   static Dio get _gh => debugGhDio ?? _ghDio;
 
-  /// 最近一次成功的通道下标（0 = 直连，>0 = [GhMirror.prefixes] 里第 n 个镜像）。
-  /// Used for payload transport only; never checksum metadata or browser pages.
   static int _ghChannel = 0;
 
-  /// 当前是否已在走镜像通道（供日志/排查使用）
   static bool get usingGhMirror => _ghChannel > 0;
 
-  /// Browser fallback always opens the authoritative release page, never a mirror.
   static String mirroredUrl(String url) => url;
 
   static final Set<UpdateInfo> _trustedInfos = <UpdateInfo>{};
 
-  /// Test fixtures represent metadata obtained over the authoritative channel.
   @visibleForTesting
   static UpdateInfo trustInfoForTest(UpdateInfo info) {
     _trustedInfos.add(info);
@@ -222,8 +169,6 @@ class UpdateService {
     child,
   ).startsWith('${_normalized(root)}${Platform.pathSeparator}');
 
-  /// Resolve both directory and file: reject symlinks/junction escapes as well
-  /// as Windows separators/drive names on non-Windows test hosts.
   Future<File?> _assetFile(String name) async {
     if (!validAssetName(name)) return null;
     final dir = await _updateDir();
@@ -241,8 +186,6 @@ class UpdateService {
     return file;
   }
 
-  /// HTTPS origin authentication, not a publisher signature. Only GitHub's
-  /// release CDN may receive redirects; mirrors never supply trust metadata.
   static Future<Response<dynamic>> _authoritativeGet(
     String url, {
     bool plain = false,
@@ -277,36 +220,23 @@ class UpdateService {
     throw StateError('Too many metadata redirects');
   }
 
-  /// 测试缝：替换整段「查最新版本」逻辑（单测不打网络）
   @visibleForTesting
   static Future<UpdateInfo?> Function()? debugCheckOverride;
 
-  /// 测试缝：替换真实下载（单测不写盘、不打网络）
   @visibleForTesting
   static Future<void> Function(String url, String savePath)?
   debugDownloadOverride;
 
-  /// 测试缝：替换「调起安装器」
   @visibleForTesting
   static Future<bool> Function(String path)? debugLaunchInstallerOverride;
 
-  /// 测试缝：替换缓存目录
   @visibleForTesting
   static Future<Directory?> Function()? debugCacheDir;
 
-  /// 后端下发的最低支持版本（空 = 未配置 / 拉取失败）。
-  ///
-  /// 必须服务端下发：客户端里写死的阈值是**编译时**固定的，已发布的旧客户端永远
-  /// 不知道更新的阈值 —— 写死只能拦住「比阈值还老」的版本，无法把用户强制升到
-  /// 未来版本。服务端下发后，管理员改一次配置即可让全网旧版本立刻收到强制升级。
   static String serverMinVersion = '';
 
-  /// 只在会话内拉一次（并发调用共享同一个 Future，不会重复请求）。
   static Future<void>? _serverMinFuture;
 
-  /// 拉取后端下发的「最低支持客户端版本」。
-  ///
-  /// 失败（离线 / 接口异常 / 未配置）→ 保持空串（退化为只用本地阈值），不阻塞启动。
   Future<void> fetchServerMinVersion() {
     return _serverMinFuture ??= _doFetchServerMinVersion();
   }
@@ -326,8 +256,6 @@ class UpdateService {
     } catch (_) {}
   }
 
-  /// 检查更新：读取 GitHub Releases 最新版 → 比对 → 返回更新信息。
-  /// 网络异常返回 null（UI 提示已是最新或稍后再试）。
   Future<UpdateInfo?> check() async {
     final override = debugCheckOverride;
     if (override != null) {
@@ -361,7 +289,6 @@ class UpdateService {
     return info;
   }
 
-  /// Direct GitHub metadata only. Failure is explicit, never mirror fallback.
   Future<UpdateInfo?> _checkViaGitHub() async {
     try {
       final data = (await _authoritativeGet(
@@ -405,11 +332,9 @@ class UpdateService {
     }
   }
 
-  /// Retained test seam to assert that panel metadata is never trusted.
   @visibleForTesting
   static Future<Map?> Function(String configKey)? debugPanelLatestOverride;
 
-  /// 选择本平台安装包资产(macOS 按真实架构选 arm64/x64 dmg,避免 Intel 拿到 arm64)
   static Future<({String url, int size, String name})?> _pickAsset(
     List<Map> assets,
   ) async {
@@ -476,7 +401,6 @@ class UpdateService {
     return '${(size / 1024).toStringAsFixed(0)} KB';
   }
 
-  /// 从 `SHA256SUMS*.txt` 里取本平台安装包的校验值（缺失返回空串）。
   static Future<String> _fetchSha256(List<Map> assets, String assetName) async {
     // 候选校验和文件名：先平台/架构专属那份，再退回发布时合并的 SHA256SUMS.txt。
     // 两个都留着是有原因的：合并文件由 release job 生成（覆盖全部 10 个产物），
@@ -531,23 +455,9 @@ class UpdateService {
 
   // ==================== 下载 / 安装（对齐 mclash 的更新体验）====================
 
-  /// 测试缝：强制「本平台支持应用内安装」。
-  ///
-  /// 为什么必须有：CI 的 Android job 在 **ubuntu** 上跑测试，而真实判定依赖
-  /// 宿主平台 → 那里恒为 false，凡是断言「点了立即更新就会调起安装器」的用例
-  /// 都会红（实测 v2.2.9 就是这么挂的）。把判定做成可注入，用例就能在任意宿主
-  /// 上覆盖两条分支。
   @visibleForTesting
   static bool? debugCanInstallInApp;
 
-  /// 本平台是否支持**应用内直接调起安装**
-  ///
-  /// 只有桌面端（Windows / macOS）走应用内安装：这两者「下载完 → 打开安装包 →
-  /// 退出自己」是纯文件操作，行为确定。移动端一律走浏览器下载页：
-  /// - iOS 系统不允许自更新（侧载 IPA）；
-  /// - Android 需要 FileProvider + 安装意图 + REQUEST_INSTALL_PACKAGES 权限，
-  ///   属于原生改动且真机行为无法在开发机上验证（曾因此把 CI 的 assembleRelease
-  ///   搞挂）。与其带一个验证不了的原生路径，不如老老实实打开下载页。
   static bool get canInstallInApp =>
       debugCanInstallInApp ??
       (!kIsWeb && (Platform.isWindows || Platform.isMacOS));
@@ -568,12 +478,6 @@ class UpdateService {
     return dir;
   }
 
-  /// 已下载安装包的路径（存在、非空、且**大小与发布方给出的字节数一致**才有值）。
-  ///
-  /// 这里以前只判 `lengthSync() > 0`，于是**半截文件会被当成「已下好」**：
-  /// 下载中途退出/断网留下的残包，之后每次点更新都直接拿它去装 ——
-  /// 表现就是 macOS 挂载失败（用户看到「磁盘映像已损坏/无法识别」，即
-  /// 「点击安装 → 提示磁盘损坏」）。现在大小不符直接删掉重新下。
   Future<String?> downloadedInstaller([UpdateInfo? info]) async {
     final i = info ?? _cacheInfo;
     final name = i?.assetName;
@@ -592,9 +496,6 @@ class UpdateService {
     return f.path;
   }
 
-  /// Require authoritative metadata and hash the current bytes before each launch.
-  /// 缓存命中路径也要核：只有「下载那一刻」校验过是不够的 —— 磁盘写坏、
-  /// 手动替换、下载被 kill 都可能留下一个大小正确但内容错误的包。
   Future<bool> verifyInstaller(String path, [UpdateInfo? info]) async {
     final i = info ?? _cacheInfo;
     if (!_trusted(i)) {
@@ -621,10 +522,6 @@ class UpdateService {
     }
   }
 
-  /// 后台/前台下载本机匹配的安装包（幂等：已下好直接返回路径）。
-  ///
-  /// [onProgress] 0~1；有 sha256 就校验，校验失败会删掉文件并返回 null
-  /// （宁可让用户重新下，也不装一个被篡改/下坏的包）。
   Future<String?> downloadInstaller({
     UpdateInfo? info,
     void Function(double progress)? onProgress,
@@ -761,23 +658,16 @@ class UpdateService {
     return digest.toString();
   }
 
-  /// 测试用：算一段字节的 sha256（避免测试自己再引一份 crypto 实现）
   @visibleForTesting
   static String sha256HexForTest(List<int> bytes) =>
       sha256.convert(bytes).toString();
 
-  /// Unattended cache execution is disabled until an authenticated persisted
-  /// manifest exists. Manual updates still revalidate authoritative metadata.
   Future<({String path, String version})?> pendingNewerInstaller() async {
     // Disk discovery is not authorization. No persisted authenticated manifest
     // exists yet, so unattended startup execution is deliberately disabled.
     return null;
   }
 
-  /// 当前是否以「安装版」形态运行（%LOCALAPPDATA%\Programs\MoneyFly）。
-  ///
-  /// 便携版（解压 zip 直接跑）不该走静默自动安装：那会装出第二份到
-  /// Programs 目录，而用户双击的还是旧的便携 exe，观感更糟。
   static bool get runningFromInstalledLayout {
     if (!Platform.isWindows) return false;
     final local = (Platform.environment['LOCALAPPDATA'] ?? '')
@@ -788,19 +678,9 @@ class UpdateService {
     return exe.startsWith('$local/programs/moneyfly/');
   }
 
-  /// 测试缝：替换「分离式启动安装器」（返回是否成功启动）
   static Future<bool> Function(String exe, List<String> args)?
   debugStartDetached;
 
-  /// Windows：静默安装（无向导、自动关占用进程、不重启系统；装完由安装器
-  /// 自己把 App 拉起来 —— 见 scripts/windows_installer.iss 的 [Run]）。
-  ///
-  /// 参数含义（Inno Setup 官方开关）：
-  ///   /SILENT            只有进度条，不弹向导（"热更新"的关键）
-  ///   /SP-               连"即将安装"的确认框也跳过
-  ///   /CLOSEAPPLICATIONS 自动结束占用待替换文件的进程（正在运行的旧版本）
-  ///   /NORESTART         即使需要也不要重启系统
-  ///   /SUPPRESSMSGBOXES  静默模式下不弹任何消息框
   Future<bool> installWindowsSilently(String path, [UpdateInfo? info]) async {
     if (!await verifyInstaller(path, info)) return false;
     final args = const [
@@ -821,8 +701,6 @@ class UpdateService {
     }
   }
 
-  /// 调起系统安装器（Windows 打开 exe；macOS 走 [installMacDmg] 就地替换）。
-  /// **不退出进程** —— 退出由上层在断连后决定，避免装到一半内核还在跑。
   Future<bool> launchInstaller(String path, [UpdateInfo? info]) async {
     if (!await verifyInstaller(path, info)) return false;
     final override = debugLaunchInstallerOverride;
@@ -848,32 +726,19 @@ class UpdateService {
     return false;
   }
 
-  /// macOS 就地安装结果
   @visibleForTesting
   static Future<MacInstallResult> Function(String dmg)? debugInstallMacOverride;
 
-  /// 测试缝：替换进程调用（真实路径要挂 DMG、复制几十 MB、替换 App）
   @visibleForTesting
   static Future<ProcessResult> Function(String exe, List<String> args)?
   debugRunProcess;
 
-  /// 测试缝：替换「用系统默认程序打开某个文件」（测试环境里 launchUrl 永不返回）
   @visibleForTesting
   static Future<bool> Function(String path)? debugOpenFileOverride;
 
-  /// 测试缝：覆盖「当前 App 包路径」（测试进程不在 .app 里，真实推断恒为 null）
   @visibleForTesting
   static String? debugAppBundlePath;
 
-  /// 挂载 DMG → 复制出 .app（**不带隔离属性**）→ 替换当前 App → 重新启动。
-  ///
-  /// 为什么要自己做而不是 `open <dmg>`：
-  ///  1. 真正的自动更新：用户点一次就完事，不需要手动拖进「应用程序」；
-  ///  2. **隔离属性**：从 DMG 里拖出来的 App 可能带 `com.apple.quarantine`，
-  ///     而我们的 App 是 ad-hoc 签名（无 TeamIdentifier），一旦被隔离，
-  ///     Gatekeeper 只会报「已损坏，无法打开」—— 用 `ditto --noqtn` +
-  ///     `xattr -dr com.apple.quarantine` 从根上避免；
-  ///  3. 挂载失败能区分出「安装包损坏」（半截下载）并让 UI 给出正确指引。
   Future<MacInstallResult> installMacDmg(
     String dmgPath, [
     UpdateInfo? info,
@@ -997,7 +862,6 @@ class UpdateService {
     }
   }
 
-  /// hdiutil 的错误里含这些词 = 安装包本体坏了（不是权限/占用问题）
   static bool _looksLikeCorruptImage(String stderr) {
     final s = stderr.toLowerCase();
     const keys = [
@@ -1012,7 +876,6 @@ class UpdateService {
     return keys.any(s.contains);
   }
 
-  /// 用系统默认程序打开文件（可注入：测试环境里 url_launcher 永不返回）
   static Future<bool> _openFile(String path) async {
     final override = debugOpenFileOverride;
     if (override != null) return override(path);
@@ -1026,8 +889,6 @@ class UpdateService {
     }
   }
 
-  /// 当前正在运行的 App 包路径（`/Applications/MoneyFly.app`）；
-  /// 不是从 .app 里跑（开发模式）则返回 null。
   @visibleForTesting
   static String? currentAppBundlePath() {
     if (debugAppBundlePath != null) return debugAppBundlePath;
@@ -1041,8 +902,6 @@ class UpdateService {
     }
   }
 
-  /// macOS：清掉下载文件的隔离属性，否则 Gatekeeper 会拦下安装包
-  /// （浏览器下载才有该属性，Dio 下载一般没有；这里兜底，幂等且失败不致命）
   @visibleForTesting
   static Future<void> clearQuarantine(String path) async {
     if (!Platform.isMacOS) return;
@@ -1051,7 +910,6 @@ class UpdateService {
     } catch (_) {}
   }
 
-  /// 测试缝：重置缓存与进度
   @visibleForTesting
   static void resetForTest() {
     _cacheInfo = null;

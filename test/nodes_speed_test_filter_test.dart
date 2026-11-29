@@ -30,7 +30,6 @@ Widget _wrap(Widget child) => MaterialApp(
       ),
     );
 
-/// 未筛选的节点延迟哨兵值：若它们被「顺手全测」，值会被改写成 -1。
 const sentinel = 4321;
 
 ProxyNode _node(String tag, String server, String country) => ProxyNode(
@@ -47,7 +46,6 @@ void main() {
   // 防火墙静默丢弃会跑到 5s 超时，真实探测的用例既慢又不确定）
   late List<String> probed;
 
-  /// 桩的每节点耗时：0 = 立即返回；>0 用来制造"测速进行中"窗口，验证进度显示
   var probeDelayMs = 0;
 
   setUp(() {

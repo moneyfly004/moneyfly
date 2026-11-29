@@ -20,7 +20,6 @@ import 'package:moneyfly/core/models/models.dart';
 import 'package:moneyfly/core/services/account_service.dart';
 import 'package:moneyfly/core/services/subscription_service.dart';
 
-/// 返回固定原始响应体的 stub adapter（不联网、不解析 JSON）。
 class _RawAdapter implements HttpClientAdapter {
   _RawAdapter(this.body, {this.status = 200, this.contentType = 'text/html'});
   final String body;

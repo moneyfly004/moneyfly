@@ -15,7 +15,6 @@ import 'package:moneyfly/l10n/app_strings.dart';
 import 'package:moneyfly/pages/settings/settings_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 假后端：记录调用、可配置返回值与抛错（复刻 Noop 的 UnsupportedError）
 class _FakeBackend implements AutostartBackend {
   _FakeBackend({
     this.enableResult = true,
@@ -28,7 +27,6 @@ class _FakeBackend implements AutostartBackend {
   final bool disableResult;
   final bool isEnabledResult;
 
-  /// 'enable' / 'disable' / 'isEnabled' → 抛异常（模拟 Noop / 缺原生实现）
   final String? throwOn;
 
   int setupCalls = 0;
@@ -209,9 +207,6 @@ void main() {
   _settingsPageCases();
 }
 
-/// 点开关：必须用 runAsync 让真实异步完成 —— 设置写盘走 SerialExecutor +
-/// SharedPreferences 通道，纯 fake-async 的 pump 未必推进它们（仓库惯例同
-/// pages_test.dart 的 tapSettle）。
 Future<void> _tapSwitch(WidgetTester tester, Finder row) async {
   await tester.runAsync(() async {
     await tester.tap(find.descendant(of: row.first, matching: find.byType(Switch)));
@@ -221,11 +216,6 @@ Future<void> _tapSwitch(WidgetTester tester, Finder row) async {
   await tester.pump();
 }
 
-/// 端到端：设置页开关的真实行为（旧 bug 的核心 —— 开关说「开了」但系统没注册）
-///
-/// 用注入的假后端，保证在任意平台（CI 的 Windows/Linux 也在内）都确定：
-/// - 后端失败 → 设置项**不落盘**、弹提示（开关弹回关闭）
-/// - 后端成功 → 设置项落盘为 true
 void _settingsPageCases() {
   group('设置页开关：失败不落盘', () {
     testWidgets('注册失败 → 提示 + 设置保持关闭（旧实现是写进设置并静默失败）', (tester) async {

@@ -2,7 +2,6 @@ import '../api/api_client.dart';
 import '../api/endpoints.dart';
 import '../models/models.dart';
 
-/// 通知服务
 class NotificationService {
   NotificationService._();
   static final NotificationService instance = NotificationService._();

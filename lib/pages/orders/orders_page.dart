@@ -11,7 +11,6 @@ import '../../widgets/mf_chip.dart';
 import '../../widgets/mf_empty.dart';
 import '../payment/payment_dialog.dart';
 
-/// 我的订单：列表 + 待支付订单可继续支付/取消
 class OrdersPage extends StatefulWidget {
   const OrdersPage({super.key});
 
@@ -31,10 +30,6 @@ class _OrdersPageState extends State<OrdersPage> {
     _load();
   }
 
-  /// 拉取列表。[spinner] = true 时整页转圈（首屏 / 用户主动刷新）；
-  /// 取消订单、继续支付等 mutation 之后用 `spinner: false` 静默刷新：
-  /// 旧实现每次都把列表换成居中 CircularProgressIndicator → 操作一次整页闪白、
-  /// 滚动位置丢失、看着像卡死。
   Future<void> _load({bool spinner = true}) async {
     if (!mounted) return;
     setState(() {
@@ -136,8 +131,6 @@ class _OrdersPageState extends State<OrdersPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  /// 错误态（失败 ≠ 没订单）：外层可滚动 + 错误文本限行，
-  /// 后端原始错误再长也不会在 380×620 的最小窗口里顶破布局。
   Widget _buildError() => LayoutBuilder(
         builder: (_, box) => SingleChildScrollView(
           child: ConstrainedBox(

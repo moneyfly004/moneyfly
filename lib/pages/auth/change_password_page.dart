@@ -8,7 +8,6 @@ import '../../theme/app_theme.dart';
 import '../../widgets/mf_form_error.dart';
 import '../../widgets/password_rules.dart';
 
-/// 修改密码（登录态，需旧密码 + 新密码）
 class ChangePasswordPage extends StatefulWidget {
   const ChangePasswordPage({super.key});
 
@@ -31,8 +30,6 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
     super.dispose();
   }
 
-  /// 校验失败原因：常驻显示在按钮上方（旧实现是 `return _toast(...)` —— 手机端
-  /// 键盘会挡住 snackbar，而且只闪几秒，用户看到的是「点了没反应」）
   String? _formError;
 
   Future<void> _submit() async {
@@ -59,7 +56,6 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
     }
   }
 
-  /// 校验/接口失败：常驻在按钮上方，且清掉上一次的提示
   void _fail(String msg) {
     if (!mounted) return;
     setState(() => _formError = msg);

@@ -7,20 +7,6 @@ import 'package:flutter/foundation.dart';
 import '../services/app_log.dart';
 import '../services/settings_store.dart';
 
-/// 系统代理管理器（macOS / Windows / Android）
-///
-/// 职责：连接 VPN 时把系统代理指向本地 mihomo mixed 端口，
-/// 断开/退出时恢复原代理配置。参考 Hiddify：app 自己管理系统代理，
-/// 不依赖内核自带的 set_system_proxy（实测内核进程被终止后
-/// 不会恢复系统代理，导致残留）。
-///
-/// - macOS：`networksetup` 设置所有网络服务的 web/secure/socks 代理
-/// - Windows：注册表 `HKCU\...\Internet Settings` 的 ProxyEnable/ProxyServer
-/// - Android：不需要 —— VpnService + TUN 已接管全部流量（无系统代理概念）
-///
-/// 并发安全：apply / restore / ensureApplied 全部经过同一把互斥锁串行执行，
-/// 避免「重连失败时的延迟 restore 与重连成功后的 apply 交错，
-/// 导致内核已连接但系统代理被误关」的竞态（Windows 实测偶发）。
 class SystemProxyManager {
   SystemProxyManager._();
 
@@ -30,15 +16,10 @@ class SystemProxyManager {
   static bool _applied = false;
   static int _port = defaultPort;
 
-  /// 原始代理配置是否已捕获。仅在「本次连接的第一次 apply」时捕获一次；
-  /// 之后的保活 reassert 不再覆盖 —— 否则会把我们自己写入（或被系统关到一半）
-  /// 的状态误存为「原始值」，restore 时就还原不回用户真正的原始配置。
   static bool _captured = false;
 
-  /// 原始代理配置（用于恢复）。macOS：service 名 → 原状态；Windows：原 Enable/Server
   static final Map<String, dynamic> _original = {};
 
-  /// 互斥锁：所有系统代理写操作串行执行（消除 apply/restore 竞态）
   static Future<void> _mutex = Future.value();
 
   static bool get isApplied => _applied;
@@ -60,21 +41,14 @@ class SystemProxyManager {
     }
   }
 
-  /// 设置系统代理指向本地端口（幂等；与 restore/ensureApplied 互斥串行）
   static Future<void> apply({int port = defaultPort}) async {
     await _withLock(() => _applyNow(port));
   }
 
-  /// 恢复系统代理到原始状态（仅断开/退出时调用；互斥串行）
   static Future<void> restore() async {
     await _withLock(_restoreNow);
   }
 
-  /// 巡检保活：连接期间周期调用。若系统代理已被外部/系统关闭或改走，
-  /// 立即重新指向本地端口 —— 保持「只要 VPN 连着，系统代理就一直开着」，
-  /// 直到真正断开连接或退出软件。
-  /// 系统代理当前是否指向本机 [port]（启动巡检用：上次异常退出/强杀可能
-  /// 残留代理指向死端口 → 无内核时会导致断网）
   static Future<bool> pointsToLocal(int port) async {
     try {
       // macOS：**直接枚举系统当前状态**，不依赖进程内 _original。
@@ -89,8 +63,6 @@ class SystemProxyManager {
     }
   }
 
-  /// macOS：枚举全部网络服务，看是否有任一服务的 web/secureweb/socks 代理
-  /// 指向 `127.0.0.1:port`（我们的形状）。与进程内状态无关，供启动巡检使用。
   static Future<bool> _macSystemProxyPointsTo(int port) async {
     final services = await _macServices();
     var hit = false;
@@ -104,22 +76,6 @@ class SystemProxyManager {
     return hit;
   }
 
-  /// 启动巡检：清理「上次异常退出（强杀 / 注销 / 关机）残留」的系统代理。
-  ///
-  /// 与 [restore] 的本质区别：**不依赖进程内的 `_applied` / `_original`**。
-  /// 新进程里两者恒为空，用它们做判断会导致「检测到残留却修不回来」——
-  /// 旧实现就是如此：main.dart 先 pointsToLocal 再 restore()，而
-  /// `_restoreNow` 首行 `if (!_applied) return;` 在新进程直接返回、什么都没做，
-  /// 日志却打印「已恢复」。而残留的后果是整机断网（浏览器指向已死端口）。
-  ///
-  /// 这里改为**直接枚举系统当前状态**：凡指向本机残留端口的一律关掉。
-  ///
-  /// 「残留」的判据是**端口上还有没有进程在监听**（见 [shouldClearResidual]）：
-  /// 旧实现只比对「系统代理是否指向本机端口」，于是在多开/双实例场景下会把
-  /// **另一个实例正在使用的、活着的**系统代理当成残留清掉（2026-09-14
-  /// `startup: cleared residual system proxy` 紧跟着内核被杀的那次故障），
-  /// 用户表现为「显示已连接，但浏览器打不开网页」。
-  /// 返回是否真的做了清理（供日志如实记录）。
   static Future<bool> clearResidual({required int port, bool force = false}) async {
     if (!_isMacOS && !_isWindows) return false;
     // 判据一：系统代理是否指向本机端口（不指向 → 与本次残留无关，直接返回）
@@ -152,19 +108,7 @@ class SystemProxyManager {
     return fixed;
   }
 
-  /// 残留清扫的决策（纯函数，便于单测）：只有「指向本机端口」**且**
-  /// 「该端口已经没人监听」才算残留。[force] 跳过探活（调用方明确知道要清）。
   @visibleForTesting
-  /// 保活是否需要重新 apply（纯函数，可单测）。
-  ///
-  /// macOS 的系统代理是**按网络服务**生效的，所以保活必须覆盖两件事：
-  ///   · 还没捕获过任何服务 → 状态未知 → 需要 apply；
-  ///   · 出现了未覆盖的**活跃**服务（换 Wi-Fi / 插网线 / 开热点 / 开热点共享）
-  ///     → 需要 apply，否则新接口没有代理项。
-  ///
-  /// 旧实现两条都不查：`_original` 为空时探针直接返回 true（未知当正常），
-  /// 新接入的服务也从不在 `_original` 里 → 探针恒说「正常」→ 客户看到
-  /// 「首页已连接、速率为 0」，甚至以本机 IP 直连出网（以为走了代理）。
   static bool macProxyNeedsApply({
     required Set<String> captured,
     required List<String> activeServices,
@@ -186,9 +130,6 @@ class SystemProxyManager {
     return !portAlive;
   }
 
-  /// 本机 [port] 是否有进程在监听（残留 vs 活内核的唯一判据）。
-  /// 只做一次 TCP 连接尝试，超时 300ms —— 启动路径上不能拖慢启动，
-  /// 而本机回环连接要么立刻成功要么立刻被拒。
   static Future<bool> isLocalPortAlive(int port,
       {Duration timeout = const Duration(milliseconds: 300)}) async {
     if (kIsWeb) return false;
@@ -205,11 +146,6 @@ class SystemProxyManager {
     }
   }
 
-  /// Windows 残留清扫：ProxyEnable=1 且 ProxyServer 指向本机端口 → 关掉并清值。
-  ///
-  /// 不尝试「还原用户原值」：原值存在已死亡的进程内存里，无法得知；
-  /// 而把 ProxyEnable 置 0 + 删除我们写入的 ProxyServer/ProxyOverride
-  /// 等于回到系统默认（不使用代理），是唯一可确定安全的修复。
   static Future<bool> _clearResidualWindows(int port) async {
     final enable = await Process.run(
         'reg', ['query', _winReg, '/v', 'ProxyEnable'], runInShell: true);
@@ -237,10 +173,6 @@ class SystemProxyManager {
     return true;
   }
 
-  /// macOS 残留清扫：枚举**全部**网络服务（不能只查 `_original.keys`——
-  /// 新进程里它是空的），凡 web/secureweb/socks 里存在「Enabled 且指向
-  /// 127.0.0.1:port」的就关掉。读操作并行、写操作串行（networksetup 写走
-  /// 系统配置数据库全局锁，并发会丢写）。
   static Future<bool> _clearResidualMacOS(int port) async {
     final services = await _macServices();
     if (services.isEmpty) return false;
@@ -282,9 +214,6 @@ class SystemProxyManager {
     });
   }
 
-  /// 实际执行「指向本地端口」（调用方需已持有互斥锁）。
-  /// [reassert]=true 表示保活巡检发现代理被外部关掉后的强制重写，
-  /// 跳过幂等判断、且不重新捕获原始配置。
   static Future<void> _applyNow(int port, {bool reassert = false}) async {
     if (!reassert && _applied && _port == port) return;
     _port = port;
@@ -305,11 +234,6 @@ class SystemProxyManager {
     }
   }
 
-  /// 平台无关的「绕过列表」构造：本机回环 + （可选）内网段 + 用户直连名单。
-  ///
-  /// 旧实现 Windows 只写一个 `<local>`、macOS **完全不设** bypass domains，
-  /// 于是 localhost / 局域网 / 本地控制端口都可能被塞进代理（内核没起来时
-  /// 连本机服务都访问不了）。
   static List<String> _buildBypass(List<String> userDomains, bool bypassLan) {
     final out = <String>['127.0.0.1', 'localhost', '::1'];
     if (bypassLan) {
@@ -347,7 +271,6 @@ class SystemProxyManager {
     }
   }
 
-  /// 实际执行「恢复原始状态」（调用方需已持有互斥锁）
   static Future<void> _restoreNow() async {
     if (!_applied) return;
     try {
@@ -365,7 +288,6 @@ class SystemProxyManager {
     }
   }
 
-  /// 只读探测：当前系统代理是否仍指向本地端口（无副作用）
   static Future<bool> _osProxyPointsTo(int port) async {
     if (_isWindows) return _winProxyPointsTo(port);
     if (_isMacOS) return _macProxyPointsTo(port);
@@ -374,8 +296,6 @@ class SystemProxyManager {
 
   // ---------------- 保活探测 ----------------
 
-  /// Windows 残留检测：ProxyEnable=1 且 ProxyServer 指向我们自己的端口
-  /// （上次未正常 restore 的残留）。用 reg query 的原始输出文本判断。
   static bool _winStateIsSelfResidual(
       String? enableOut, String? serverOut, int port) {
     if (enableOut == null || serverOut == null) return false;
@@ -405,8 +325,6 @@ class SystemProxyManager {
     }
   }
 
-  /// 只读探测：apply 时设置过的活跃服务（_original.keys）三种代理是否都仍
-  /// 指向本地端口。只查我们真正设过的少数服务，全并行（~0.1s）。
   static Future<bool> _macProxyPointsTo(int port) async {
     final services = _original.keys.toSet();
     // 「未知」不等于「正常」：还没捕获过任何服务时返回 false，
@@ -431,7 +349,6 @@ class SystemProxyManager {
     }
   }
 
-  /// macOS 单条代理状态：Enabled: Yes 且 127.0.0.1:port
   static bool _macEntryEnabledToPort(String state, int port) {
     if (!state.contains('Enabled: Yes')) return false;
     final server = _extractMacValue(state, 'Server:');
@@ -453,11 +370,6 @@ class SystemProxyManager {
         .toList();
   }
 
-  /// 仅返回「有 IP 地址的活跃网络服务」（通常 1~2 个）。
-  /// 关键优化：用户机器常残留大量其他 VPN 的僵尸虚拟网卡（无流量），
-  /// 而 macOS `networksetup -set` 走系统配置数据库全局写锁、并发无法真正并行 ——
-  /// 对全部 20+ 服务串行 set 会让连接/断开卡 2~3s。只设活跃服务把 set 次数
-  /// 从 60+ 降到 ~6，连接/断开各降到 <0.5s。getinfo 是只读、并行无锁竞争。
   static Future<List<String>> _macActiveServices() async {
     final all = await _macServices();
     final active = <String>[];
@@ -477,9 +389,6 @@ class SystemProxyManager {
     return active.isEmpty ? all : active;
   }
 
-  /// 判断某网络服务的代理是否指向「我们自己设置的端口」（残留检测）。
-  /// 若残留（上次崩溃/强杀未恢复），记录原状态时视为「关闭」，
-  /// restore 时恢复为关闭而非还原残留，避免代理永远清不掉。
   static bool _isSelfResidual(String state, int port) {
     final server = _extractMacValue(state, 'Server:');
     final p = _extractMacValue(state, 'Port:');
@@ -488,12 +397,6 @@ class SystemProxyManager {
         p == '$port';
   }
 
-  /// macOS apply：跨「网络服务 × 代理类型」全部并行执行。
-  /// 用户机器上常有大量残留虚拟网卡（其他 VPN 软件遗留），串行 networksetup
-  /// 会让连接卡 2~3s；并行后降到 ~0.3s。每个 networksetup 调用相互独立，
-  /// 并行无副作用。
-  /// 捕获若干 macOS 网络服务的「原始代理状态」（restore 时按此还原）。
-  /// 已捕获过的服务不覆盖：保活 reassert 时不能把「我们自己写入的状态」当成原值。
   static Future<void> _captureMacOriginals(
       List<String> services, int port) async {
     await Future.wait([
@@ -550,9 +453,6 @@ class SystemProxyManager {
     }
   }
 
-  /// macOS restore：只恢复「apply 时真正设置过的活跃服务」（_original.keys）。
-  /// 写操作串行（避免 networksetup 系统配置数据库写锁竞争丢写）；
-  /// 因只涉及少数活跃服务，断开仍 <0.5s。
   static Future<void> _restoreMacOS() async {
     final services = _original.keys.toList();
     for (final svc in services) {
@@ -564,7 +464,6 @@ class SystemProxyManager {
     _original.clear();
   }
 
-  /// 还原 bypass domains：原值为空（本来就没设）时用 `Empty` 清空
   static Future<void> _restoreMacBypass(String svc) async {
     final orig = _original[svc] as Map<String, String>?;
     final prev = (orig?['bypass'] ?? '').trim();
@@ -582,7 +481,6 @@ class SystemProxyManager {
     ]);
   }
 
-  /// 恢复单条 macOS 代理（service × kind）到原始状态
   static Future<void> _restoreMacOneEntry(String svc, String kind) async {
     final orig = _original[svc] as Map<String, String>?;
     final prev = orig?[kind] ?? '';
@@ -682,9 +580,6 @@ class SystemProxyManager {
     await _restoreWinValueOrDelete('ProxyOverride');
   }
 
-  /// 还原单个 Windows 注册表字符串值到原始状态：
-  /// _original 里存有原 reg query 输出（含该值名）→ 解析末段还原；
-  /// 否则（原本不存在）→ reg delete 清除我们写入的值，避免残留。
   static Future<void> _restoreWinValueOrDelete(String name) async {
     final raw = _original[name] as String?;
     if (raw != null && raw.contains(name)) {
@@ -700,10 +595,6 @@ class SystemProxyManager {
         runInShell: true);
   }
 
-  /// 从 `reg query` 输出里提取值文本。
-  /// 注意不能按空白 split 取末段：ProxyOverride 的值本身可能含空格
-  /// （用户手填过 `localhost; 127.0.0.1`），旧实现会把值截断成尾部一小截，
-  /// 还原后用户的绕过列表就被破坏。
   static String? _extractRegValue(String raw, String name) {
     for (final line in raw.split('\n')) {
       final i = line.indexOf(name);
@@ -715,13 +606,6 @@ class SystemProxyManager {
     return null;
   }
 
-  /// 让浏览器/系统立即感知代理注册表变化（仅 Windows；reg.exe 写注册表
-  /// 不会自动通知 WinINET）。
-  ///
-  /// 旧实现每次都启动 PowerShell（冷启动 0.5~1s），连接/断开各吃一次，是
-  /// Windows 端「连接慢、断开慢」的主因之一。改为 dart:ffi 直接调 wininet
-  /// 的 InternetSetOption（INTERNET_OPTION_SETTINGS_CHANGED + REFRESH）——
-  /// 无进程启动，微秒级返回，且是 WinINET 官方刷新方式。
   static Future<void> _notifyWinInetChanged() async {
     if (!_isWindows) return;
     // 优先 FFI（快）；任何失败都回退到 PowerShell（慢但已验证可靠）。
@@ -730,8 +614,6 @@ class SystemProxyManager {
     await _notifyWinInetViaPowerShell();
   }
 
-  /// FFI 直调 wininet InternetSetOption。成功返回 true；抛异常或调用失败返回
-  /// false（交由调用方回退）。
   static bool _notifyWinInetViaFfi() {
     try {
       final wininet = DynamicLibrary.open('wininet.dll');
@@ -751,7 +633,6 @@ class SystemProxyManager {
     }
   }
 
-  /// 回退方案：PowerShell 广播 WM_SETTINGCHANGE（旧实现，慢但可靠）
   static Future<void> _notifyWinInetViaPowerShell() async {
     try {
       final script = r'''

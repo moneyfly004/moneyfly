@@ -6,8 +6,6 @@ import '../../l10n/app_strings.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/mf_row.dart';
 
-/// 内核管理页：显示当前内置 mihomo 版本、官方最新版本；
-/// 桌面端可直接下载官方预编译内核并替换（FlClash 同款能力）。
 class KernelPage extends StatefulWidget {
   const KernelPage({super.key});
 
@@ -82,11 +80,6 @@ class _KernelPageState extends State<KernelPage> {
         onApplied: () => setState(() => _current = latest));
   }
 
-  /// 下载 + 替换 二阶段统一流程（更新版本与切换变体共用）：
-  /// 1) 下载到缓存 —— **连接中也可以**（KernelManager 已连接时经隧道下载，
-  ///    内核托管在 GitHub，国内直连拉不动，「先连上再更新」才是主路径）；
-  /// 2) 替换生效 —— 必须内核已停止：未连接直接替换；连接中询问用户
-  ///    「立即断开替换并自动重连」或「稍后手动断开再来」。
   Future<void> _downloadAndApply(String version, KernelVariant? variant,
       {required String Function() doneMsg, VoidCallback? onApplied}) async {
     setState(() {
@@ -160,9 +153,6 @@ class _KernelPageState extends State<KernelPage> {
     }
   }
 
-  /// 切换内核变体(兼容版<->标准版)：下载「当前版本」的另一变体并替换。
-  /// 缓存命中(该 变体×版本 已下载过) → 本地直接生效,不再下载。
-  /// 连接中允许发起：下载走隧道,替换前询问断开(与更新版本同一流程)。
   Future<void> _switchVariant(KernelVariant v) async {
     if (_downloading || v == _variant) return;
     final ver = _current;
@@ -209,7 +199,6 @@ class _KernelPageState extends State<KernelPage> {
       ? AppStrings.t('kernel_variant_compatible')
       : AppStrings.t('kernel_variant_standard');
 
-  /// 点击「内核变体」→ 下拉选择：兼容版 / 标准版 / (有用户副本时)恢复内置
   Future<void> _pickVariant() async {
     final pick = await showModalBottomSheet<String>(
       context: context,
@@ -298,9 +287,6 @@ class _KernelPageState extends State<KernelPage> {
     );
   }
 
-  /// 恢复安装包内置内核（删除用户副本，无需下载）。
-  /// 连接中不允许：正在运行的就是用户副本，macOS 删除后重连即失败、
-  /// Windows 文件被锁删除静默失败 —— 都会造成状态错乱，必须先断开。
   Future<void> _restoreKernel() async {
     if (_downloading) return;
     if (ConnectionController.instance.status != ConnStatus.disconnected) {
@@ -523,7 +509,6 @@ class _KernelPageState extends State<KernelPage> {
     );
   }
 
-  /// 统一行组件（原实现固定 height: 52，最小窗口下描述会被裁切并抛 overflow）
   Widget _row({
     required String icon,
     required String title,

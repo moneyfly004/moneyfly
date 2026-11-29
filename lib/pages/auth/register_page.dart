@@ -13,16 +13,11 @@ import '../../theme/app_theme.dart';
 import '../../widgets/mf_form_error.dart';
 import '../../widgets/password_rules.dart';
 
-/// 注册页（设计稿 07）：邮箱 + 验证码（60s 倒计时）+ 用户名 + 密码 + 邀请码
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key});
 
-  /// 测试用：替换真实的外呼（widget 测试里 launchUrl 会挂住不返回）
   static Future<bool> Function(String url)? debugOpenUrlOverride;
 
-  /// 用户协议 / 隐私政策入口。App 内没有内置正文，统一打开官网（与设置页
-  /// 页脚展示的同一个域名）—— 旧实现这两个「链接」只是彩色文字，点了没有任何
-  /// 反应（用户以为点了没生效）。
   static const docsUrl = 'https://dy.moneyfly.top';
 
   @override
@@ -39,13 +34,8 @@ class _RegisterPageState extends State<RegisterPage> {
 
   bool _obscure = true;
 
-  /// 同意条款默认**未勾选**：默认勾选会让「必须同意」的校验形同虚设（用户从未
-  /// 做出同意表示，却已经完成注册）—— 合规风险。未勾选时点注册会明确提示。
   bool _agreed = false;
 
-  /// 未勾选就点注册时的常驻提示（toast 只闪一下，容易被忽略）
-  /// 校验/接口失败原因：**常驻**在按钮上方（审计 P2：注册页和改密码页当时只
-  /// 靠 `return _toast(...)`，手机端键盘会挡住 snackbar，用户看到的是「点了没反应」）
   String? _formError;
 
   late final TapGestureRecognizer _tosTap = TapGestureRecognizer()
@@ -147,7 +137,6 @@ class _RegisterPageState extends State<RegisterPage> {
     }
   }
 
-  /// 校验/接口失败：常驻在按钮上方（清掉上一次的提示）
   void _fail(String msg) {
     if (!mounted) return;
     setState(() => _formError = msg);

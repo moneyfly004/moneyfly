@@ -9,11 +9,6 @@ import '../proxy/proxy_core.dart';
 import 'app_log.dart';
 import 'settings_store.dart';
 
-/// 内核变体：官方对 amd64(x64) 提供两种构建 ——
-/// - [standard] 标准版：按新指令集(v3/AVX2)编译，新 CPU 性能好；
-/// - [compatible] 兼容版：兼容老 CPU(无 AVX2 的老电脑)，与 macOS x64 同策略。
-/// 老 CPU 跑标准版会启动即崩溃(0xC0000005)，故桌面 amd64 默认 compatible，
-/// 用户可在「内核管理」里手动切换。
 enum KernelVariant { standard, compatible }
 
 extension KernelVariantX on KernelVariant {
@@ -22,11 +17,6 @@ extension KernelVariantX on KernelVariant {
   String get label => this == KernelVariant.compatible ? '兼容版' : '标准版';
 }
 
-/// 应用内内核管理（mihomo）：显示当前内置内核版本、检测官方最新版本、
-/// 桌面端下载官方预编译二进制并热替换。
-///
-/// 内核来源：MetaCubeX/mihomo 官方 GitHub Release（与 CI 构建下载同源）。
-/// Android 内核编译进 App（libmihomo.aar），无法运行期替换 —— 页面提示随 App 更新。
 class KernelManager {
   KernelManager._();
   static final KernelManager instance = KernelManager._();
@@ -34,9 +24,6 @@ class KernelManager {
   static String get _exeName =>
       Platform.isWindows ? 'mihomo.exe' : 'mihomo';
 
-  /// 用户内核副本目录（应用支持目录/kernel，各平台均可写）。
-  /// 切换/更新的内核放这里，**绝不动安装目录** —— 装到 Program Files 等
-  /// 只读目录也能正常切换/更新内核。
   static Future<Directory?> userKernelDir() async {
     try {
       final base = await getApplicationSupportDirectory();
@@ -48,7 +35,6 @@ class KernelManager {
     }
   }
 
-  /// 用户「当前生效」内核副本路径（不存在返回 null）
   static Future<String?> userActivePath() async {
     try {
       final dir = await userKernelDir();
@@ -60,11 +46,9 @@ class KernelManager {
     }
   }
 
-  /// 是否已存在用户切换/更新的内核（有则可「恢复内置」）
   static Future<bool> hasUserKernel() async =>
       (await userActivePath()) != null;
 
-  /// 生效内核查找优先级：测试注入(MONEYFLY_MIHOMO) → 用户副本 → 安装内置
   static Future<String?> resolveKernelPath() async {
     final override = Platform.environment['MONEYFLY_MIHOMO'];
     if (override != null && override.isNotEmpty && File(override).existsSync()) {
@@ -83,7 +67,6 @@ class KernelManager {
     return null;
   }
 
-  /// 删除用户副本 → 回到安装包内置内核（无需下载）。返回是否成功清除。
   static Future<bool> restoreBuiltin() async {
     try {
       final dir = await userKernelDir();
@@ -103,7 +86,6 @@ class KernelManager {
     }
   }
 
-  /// 平台内置内核的变体（安装包随 CI 打包的构建）
   static Future<KernelVariant> builtinVariantForPlatform() async {
     if (Platform.isMacOS && (await KernelManager.instance._macArch()) != 'arm64') {
       return KernelVariant.compatible;
@@ -117,7 +99,6 @@ class KernelManager {
 
   static bool get isDesktop => !Platform.isAndroid && !Platform.isIOS;
 
-  /// 归一化版本号（去掉 v 前缀）
   static String norm(String? v) {
     if (v == null) return '';
     var s = v.trim();
@@ -127,7 +108,6 @@ class KernelManager {
     return '${m.group(1)}.${m.group(2)}.${m.group(3)}';
   }
 
-  /// 比较版本，a > b 返回正数
   static int compare(String a, String b) {
     final pa = norm(a).split('.').map((s) => int.tryParse(s) ?? 0).toList();
     final pb = norm(b).split('.').map((s) => int.tryParse(s) ?? 0).toList();
@@ -142,7 +122,6 @@ class KernelManager {
   KernelVariant _variant = KernelVariant.compatible;
   bool _variantLoaded = false;
 
-  /// 当前偏好变体（默认 compatible，老 CPU 安全；设置可切换）
   Future<KernelVariant> currentVariant() async {
     if (!_variantLoaded) {
       try {
@@ -162,7 +141,6 @@ class KernelManager {
     } catch (_) {}
   }
 
-  /// 该平台是否支持变体切换（桌面 x64/amd64；arm64 官方只有标准版）
   static Future<bool> get supportsVariant async {
     if (!isDesktop) return false;
     if (Platform.isMacOS) {
@@ -176,10 +154,6 @@ class KernelManager {
     return false;
   }
 
-  /// 探测当前内置内核版本：
-  /// - 桌面：运行 `mihomo -v` 解析首行
-  /// - Android：MethodChannel 读 libmihomo.Version()
-  /// 失败返回 null（页面显示未知 + 提示）。
   Future<String?> detectCurrent() async {
     try {
       if (Platform.isAndroid) {
@@ -203,8 +177,6 @@ class KernelManager {
     }
   }
 
-  /// 官方最新稳定版（GitHub API releases/latest → tag_name）。
-  /// 已连接时经隧道请求 —— GitHub 在直连网络环境常不可达。
   Future<String?> fetchLatest() async {
     try {
       final dio = await _dio(receiveTimeout: const Duration(seconds: 8));
@@ -220,10 +192,6 @@ class KernelManager {
     }
   }
 
-  /// 下载/检查更新用 Dio：**已连接时显式走本地混合代理（隧道）**。
-  /// 内核托管在 GitHub，直连网络环境（国内）常不可达 —— 「先连 VPN 再更新
-  /// 内核」是主路径，下载必须能走隧道；未连接时直连（可直达环境仍可用）。
-  /// App 自身请求不走系统代理，必须像 GeoLookupService 一样显式 findProxy。
   Future<Dio> _dio({required Duration receiveTimeout}) async {
     final dio = Dio(BaseOptions(
       connectTimeout: const Duration(seconds: 15),
@@ -247,16 +215,6 @@ class KernelManager {
     return dio;
   }
 
-  /// 切换/更新内核（仅桌面端）。返回空串=成功；非空=错误消息。
-  ///
-  /// 两阶段：[downloadToCache]（连接中可下载，经隧道）→ [activateCached]
-  /// （要求内核已停止）。此入口为兼容组合：下载后若内核在跑返回
-  /// 'kernel_running'（UI 层 kernel_page 走两阶段 + 自动断开重连流程）。
-  ///
-  /// 写入位置为「用户副本目录」（userKernelDir，可写），**绝不修改安装目录**，
-  /// 装到 Program Files 等只读目录也能切换/更新。
-  /// 下载缓存：`cache/<variant>_<version>` —— 本地已有该 (变体,版本) 内核时
-  /// 直接激活、不再下载；来回切换不重复下载。「恢复内置」= 删除用户副本。
   Future<String> updateTo(String version,
       {KernelVariant? variant, void Function(double progress)? onProgress}) async {
     final dl =
@@ -268,14 +226,6 @@ class KernelManager {
   File _cacheFileOf(Directory dir, KernelVariant v, String version) =>
       File('${dir.path}/cache/${v.key}_$version$_exeName');
 
-  /// 阶段一：下载内核到本地缓存（不激活、**不要求断开连接**）。
-  /// 返回空串=成功（含缓存命中）。
-  ///
-  /// 内核托管在 GitHub Release，直连网络环境（国内）常不可达 ——
-  /// 「先连 VPN → 经隧道下载 → 断开瞬间替换 → 自动重连」是桌面端更新
-  /// 内核的主路径。已连接时 [_dio] 显式走本地混合代理；未连接时直连
-  /// 下载（可直达环境仍可用）。下载/解压/自检任何异常都转为错误消息
-  /// 返回，绝不上抛 —— 否则 UI 的 _downloading 态会卡死在「下载中」。
   Future<String> downloadToCache(String version,
       {KernelVariant? variant, void Function(double progress)? onProgress}) async {
     if (!isDesktop) return 'not supported on this platform';
@@ -331,9 +281,6 @@ class KernelManager {
     }
   }
 
-  /// 阶段二：把已缓存的 (变体,版本) 内核激活为「当前生效」。
-  /// 要求内核未运行（连接/启动/断开过程中都不允许换二进制 ——
-  /// Windows 上运行中的 exe 文件被锁，替换会失败或产生半新半旧状态）。
   Future<String> activateCached(String version, {KernelVariant? variant}) async {
     if (!isDesktop) return 'not supported on this platform';
     final st = ConnectionController.instance.status;
@@ -350,7 +297,6 @@ class KernelManager {
     return _activate(dir, cacheFile);
   }
 
-  /// 把缓存内核激活为「当前生效」（userKernelDir/mihomo[.exe]），带备份回滚与自检
   Future<String> _activate(Directory dir, File cacheFile) async {
     final active = File('${dir.path}/$_exeName');
     final bak = File('${dir.path}/.$_exeName.bak');
@@ -420,9 +366,6 @@ class KernelManager {
     }
   }
 
-  /// 解压并返回可执行文件路径：
-  /// - macOS .gz → 单文件，gunzip 产物
-  /// - Windows .zip → Expand-Archive 后定位 mihomo.exe
   Future<String?> _extract(String archive, String dir) async {
     if (Platform.isMacOS) {
       final out = archive.replaceFirst('.gz', '');

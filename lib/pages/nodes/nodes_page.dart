@@ -20,7 +20,6 @@ import '../../widgets/country_flag.dart';
 import '../../widgets/subscribe_issue.dart';
 import '../devices/devices_page.dart';
 
-/// 节点列表（设计稿 03）：自动选优条 + 分组 + 延迟徽标 + 真实测速
 class NodesPage extends StatefulWidget {
   const NodesPage({super.key});
 
@@ -36,13 +35,10 @@ class _NodesPageState extends State<NodesPage> {
   String _query = '';
   int _testDone = 0;
   int _testTotal = 0;
-  /// 进度节流状态（每轮测速开始前 _resetProgress 重置）
   DateTime _lastTick = DateTime.fromMillisecondsSinceEpoch(0);
   double _lastPct = -1;
   Timer? _debounce; // 搜索防抖
 
-  /// 每轮测速开始前重置进度节流状态：否则上一轮的 _lastPct(≈1.0) 会把
-  /// 新一轮开头几次进度回调节流掉，用户看到进度条纹丝不动。
   void _resetProgress() {
     _lastTick = DateTime.fromMillisecondsSinceEpoch(0);
     _lastPct = -1;
@@ -122,8 +118,6 @@ class _NodesPageState extends State<NodesPage> {
     });
   }
 
-  /// 单点测速(点节点行延迟胶囊)：按设置里选定的测速方式走
-  /// （内核测速＝真连接，TCP 测速＝仅端口握手，见 SpeedTestMode）。
   Future<void> _testOne(dynamic n) async {
     if (_testing) return;
     final conn = context.read<ConnectionController>();
@@ -151,8 +145,6 @@ class _NodesPageState extends State<NodesPage> {
     }
   }
 
-  /// 内核测速失败的展示文案：带上具体原因，用户据此才能自救
-  /// （先连接 / 去设置改回 TCP 测速）。缺原因时退回通用提示。
   String _probeErrorText(KernelProbeException e) {
     final detail = e.detail;
     if (detail == null || detail.isEmpty) {
@@ -161,8 +153,6 @@ class _NodesPageState extends State<NodesPage> {
     return AppStrings.t('speed_mode_probe_failed', {'err': detail});
   }
 
-  /// 当前搜索/筛选命中的节点（与列表展示口径完全一致）。
-  /// 测速按这个子集进行：用户筛完再点测速，只测他正在看的节点。
   List<ProxyNode> _filterNodes(List<ProxyNode> all) {
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return List<ProxyNode>.of(all);
@@ -226,9 +216,6 @@ class _NodesPageState extends State<NodesPage> {
     }
   }
 
-  /// 测速进度回调：驱动顶部 ⚡ 按钮显示 done/total（如 12/50）。
-  /// 节流：千节点时每完成一个就 setState 会触发上千次整页重建（含分组/
-  /// 排序/拍平）→ 每 ≥120ms 或进度 ≥5% 才刷新一次（首帧必刷）。
   void _onTestProgress(int done, int total) {
     final pct = total <= 0 ? 1.0 : done / total;
     final now = DateTime.now();
@@ -471,7 +458,6 @@ class _NodesPageState extends State<NodesPage> {
   static final _flagRadius = BorderRadius.circular(11);
   static final _latencyRadius = BorderRadius.circular(20);
 
-  /// 测速口径提示文案（当前方式 + 上次测速时刻）。
   String _speedSourceText(ConnectionController conn) {
     final mode = conn.speedTestMode == SpeedTestMode.tcp
         ? AppStrings.t('speed_mode_tcp_short')
@@ -483,12 +469,6 @@ class _NodesPageState extends State<NodesPage> {
     return AppStrings.t('speed_last_result', {'time': at, 'mode': mode});
   }
 
-  /// 延迟胶囊文案。
-  ///
-  /// - 面板占位项（📢官网 等）：显示 `— ms`（绝不是数字）；
-  /// - UDP 协议 + **TCP 测速**：裸 TCP 测不了，提示「连接后测速」；
-  ///   内核测速下这类节点是可以测的（内核走它自己的 UDP 传输），不提示；
-  /// - 其余：在线且有数字 → `123 ms`，否则 `— ms`。
   String _latencyLabel(dynamic n, {bool tcpMode = false}) {
     if (n.isPanelPseudo) return '— ms';
     if (n.isUdpOnly && n.latencyMs < 0 && tcpMode) {
@@ -602,9 +582,6 @@ class _NodesPageState extends State<NodesPage> {
 }
 
 
-/// 节点懒加载列表：国家分组头（可折叠，默认折叠）+ 节点行，拍平为索引，
-/// 只构建视口内可见项（680+ 节点也流畅）。点分组头折叠/展开该国节点。
-/// 默认全部折叠、仅展开当前节点所在国家；搜索时强制全部展开（不藏结果）。
 class _NodeListView extends StatefulWidget {
   const _NodeListView({
     required this.conn,
@@ -618,7 +595,6 @@ class _NodeListView extends StatefulWidget {
   final Map<String, List<ProxyNode>> groups;
   final List<String> sortedCodes;
   final Widget Function(ConnectionController, dynamic) buildNodeRow;
-  /// 搜索态：为 true 时无视折叠集合，全部展开（避免命中节点被折叠头藏住）
   final bool searching;
 
   @override
@@ -626,8 +602,6 @@ class _NodeListView extends StatefulWidget {
 }
 
 class _NodeListViewState extends State<_NodeListView> {
-  /// 已折叠的国家码。State 随组件位置保活，搜索/测速/刷新触发父级重建时
-  /// 折叠状态不丢。默认折叠全部国家、仅展开当前节点所在国家（见 initState）。
   final Set<String> _collapsed = <String>{};
 
   @override
@@ -682,7 +656,6 @@ class _NodeListViewState extends State<_NodeListView> {
   }
 }
 
-/// 可折叠国家分组头：旗标 + 国名 + 节点数 + 旋转箭头（点按折叠/展开）
 class _CountryHeader extends StatelessWidget {
   const _CountryHeader({
     required this.code,
@@ -735,9 +708,6 @@ class _CountryHeader extends StatelessWidget {
   }
 }
 
-/// 居中但**可滚动**的内容容器：最小窗口（380×620）或超长文案（服务端下发的
-/// 禁用原因等）时，用 SingleChildScrollView + minHeight 撑满视口 —— 内容居中
-/// 不变，但不再抛 RenderFlex overflow，也仍然能下拉刷新。
 class _ScrollableCenter extends StatelessWidget {
   const _ScrollableCenter({required this.child});
   final Widget child;
@@ -763,8 +733,6 @@ class _ScrollableCenter extends StatelessWidget {
   }
 }
 
-/// 节点空态：受限账号给出对应引导（到期续费 / 设备满管理·升级 / 禁用提示），
-/// 正常账号给出「刷新订阅」重试。不再让到期/禁用用户看到干巴巴的「暂无节点」。
 class _EmptyNodesView extends StatelessWidget {
   const _EmptyNodesView({required this.refreshing, required this.onRefresh});
   final bool refreshing;
@@ -855,10 +823,8 @@ class _EmptyNodesView extends StatelessWidget {
   }
 }
 
-/// 地区旗标（统一按码计算 emoji，任意国家可用）
 String regionFlag(String code) => ProxyNode.flagEmoji(code);
 
-/// 地区名（统一用 ProxyNode.countryNames；合法未收录码显示码本身）
 String regionName(String code) =>
     ProxyNode.countryNames[code] ??
     (RegExp(r'^[A-Z]{2}$').hasMatch(code) && code != 'XX' ? code : '其他');

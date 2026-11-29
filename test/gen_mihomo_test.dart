@@ -12,7 +12,6 @@ import 'package:moneyfly/core/models/models.dart';
 import 'package:moneyfly/core/proxy/mihomo_config.dart';
 import 'package:yaml/yaml.dart';
 
-/// 定位本地 mihomo 二进制（MONEYFLY_MIHOMO 或 mihomo-bin/ 或 build/mihomo/）
 String? _localMihomo() {
   final env = Platform.environment['MONEYFLY_MIHOMO'];
   if (env != null && File(env).existsSync()) return env;
@@ -26,10 +25,6 @@ String? _localMihomo() {
   return null;
 }
 
-/// 把仓库内置 geo 数据复制到临时内核目录。
-/// mihomo 配置引用 GEOSITE/GEOIP 时，`-d` 目录缺 geosite.dat/country.mmdb 会
-/// 触发内核联网下载（默认 GitHub 源，本机常被墙 → 卡 90s/-t 失败）。
-/// 内置文件随 CI/本地 fetch_geodata.sh 落在 assets/rules/，复制即可离线验证。
 void _seedGeoFiles(String dir) {
   const names = ['geosite.dat', 'country.mmdb'];
   for (final n in names) {

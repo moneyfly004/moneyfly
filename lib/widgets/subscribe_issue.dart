@@ -15,26 +15,13 @@ import '../main.dart';
 import '../pages/devices/devices_page.dart';
 import '../theme/app_theme.dart';
 
-/// 「更新订阅没节点」的可操作提示。
-///
-/// 背景（2026-09-21 真实工单）：用户套餐到期 → 在设备管理里删光了设备 →
-/// 续费一年 → 打开软件更新订阅拿不到节点。客户端当时是**全静默**的：只有一句
-/// 「订阅中没有可用节点」，用户既不知道是自己删掉了本机设备，也不知道该做什么。
-///
-/// 这里按 [SubscribeIssue] 给出「原因 + 下一步」：重新登录 / 去续费 / 去开通 /
-/// 设备管理 / 重试 —— 每种情况都有一个用户自己能点的出口。
 class SubscribeIssuePrompt {
   SubscribeIssuePrompt._();
 
-  /// 同一类问题在一次会话里只弹一次，避免「首页 + 节点页 + 定时刷新」
-  /// 三方同时触发时连续弹好几个框。
   static final Set<SubscribeIssue> _shownThisRun = {};
 
-  /// 测试缝
   static void resetForTest() => _shownThisRun.clear();
 
-  /// 有可展示的问题就弹框；返回是否弹了。
-  /// [onRetry] 由调用方提供（通常是「重新更新订阅」）。
   static Future<bool> showIfAny(
     BuildContext context, {
     Future<void> Function()? onRetry,
@@ -147,8 +134,6 @@ class SubscribeIssuePrompt {
     }
   }
 
-  /// 重新绑定本机（首选恢复路径）：调用后端自助接口 → 成功后立刻刷新账号与订阅。
-  /// 返回 true = 已处理（成功或已引导去设备管理）；false = 应回退到「重新登录」。
   static Future<bool> _rebind(
       BuildContext context, Future<void> Function()? onRetry) async {
     final r = await DeviceService.instance.rebindCurrent();
@@ -181,8 +166,6 @@ class SubscribeIssuePrompt {
     }
   }
 
-  /// 重新登录：登出会清掉本地会话与缓存，界面自动回到登录页（RootShell 监听
-  /// SessionState）——用户重新登录一次，本机设备就会重新登记，订阅恢复可用。
   static Future<void> _relogin(BuildContext context) async {
     try {
       await AuthService.instance.logout();
@@ -255,7 +238,6 @@ class SubscribeIssuePrompt {
     }
   }
 
-  /// 这些原因可能是「后端状态/本地判定还没刷新」造成的，值得给一个重新检查
   static bool _retryable(SubscribeIssue issue) => const {
         SubscribeIssue.expired,
         SubscribeIssue.noSubscription,

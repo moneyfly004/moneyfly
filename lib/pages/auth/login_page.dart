@@ -14,7 +14,6 @@ import '../../theme/app_theme.dart';
 import 'forgot_password_page.dart';
 import 'register_page.dart';
 
-/// 登录页（设计稿 01）
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
 
@@ -31,11 +30,6 @@ class _LoginPageState extends State<LoginPage> {
   bool _autoLogin = true;
   bool _loading = false;
 
-  /// 限流冷却截止时间（服务端 429 后本地点亮，用于按钮倒计时）。
-  ///
-  /// 为什么要有：后端 `/auth/login` 是**按 IP 每分钟 10 次**限流，登录页反复点
-  /// 「登录」正好让计数器一直不滑出窗口 —— 客户看到的「怎么都登不上」有一多半
-  /// 是这么来的。这里冷却期内不再发请求，并在按钮上如实显示还要等多久。
   DateTime? _cooldownUntil;
   Timer? _cooldownTimer;
 
@@ -58,13 +52,11 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
-  /// 自动登录开关：关闭后下次启动不自动恢复登录态
   static Future<void> setAutoLogin(bool v) async {
     final p = await SharedPreferences.getInstance();
     await p.setBool(_autoLoginKey, v);
   }
 
-  /// 冷却剩余秒数（0 = 不在冷却中）
   int get _cooldownLeft {
     final until = _cooldownUntil;
     if (until == null) return 0;
@@ -130,7 +122,6 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
-  /// 限流/锁定提示：服务端原文 + 剩余等待 + 「怎么办」（等待 or 换网络）
   void _showRateLimitDialog(RateLimitInfo info) {
     if (!mounted) return;
     final wait = formatRemaining(info.retryAfter ?? Duration.zero);
@@ -366,7 +357,6 @@ class _Field extends StatelessWidget {
   }
 }
 
-/// 登录页底部文字入口：视觉不变，但保证 ≥44px 的命中高度 + 按压反馈。
 class _LinkTap extends StatelessWidget {
   const _LinkTap({required this.onTap, required this.child});
   final VoidCallback onTap;

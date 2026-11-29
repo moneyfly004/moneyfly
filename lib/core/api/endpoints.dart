@@ -1,14 +1,8 @@
 import 'server_pool.dart';
 
-/// MoneyFly 后端接口常量（cboard-go /api/v1，XBoard 兼容）
 class Endpoints {
   Endpoints._();
 
-  /// 当前生效的接口基底地址。
-  ///
-  /// 由 [ServerPool] 决定：默认走主域名（官网）；主域名在当前网络不可达时，
-  /// ApiClient 会自动轮换到备用域名重试（备用域名是同一套后端，token 通用）。
-  /// 域名池见 `server_pool.dart`，失败重试见 `api_client.dart`。
   static String get baseUrl => ServerPool.instance.activeBase;
 
   // 认证
@@ -30,7 +24,6 @@ class Endpoints {
   static const userSubscribe = '/user/subscribe'; // 返回 subscribe_url + 到期 + 设备数
   static const subscriptions = '/subscriptions/user-subscription';
   static const subscriptionsDevices = '/subscriptions/devices';
-  /// 自助恢复：把被「踢下线」的本机重新登记回设备列表（无需重新登录）
   static const devicesRebind = '/subscriptions/devices/rebind';
 
   // 套餐 / 订单 / 支付
@@ -51,7 +44,6 @@ class Endpoints {
   static const notificationsUnread = '/notifications/unread-count';
   static const softwareConfig = '/software-config';
   static const softwareVersions = '/software/versions';
-  /// 后端下发的「最低支持客户端版本」（低于它 → 强制升级），未配置时为空串
   static const minClientVersion = '/software/min-version';
 
   // 用户扩展

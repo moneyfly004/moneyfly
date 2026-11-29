@@ -2,19 +2,7 @@ import 'dart:math';
 
 import '../models/models.dart';
 
-/// mihomo (Clash.Meta) 配置生成器。
-///
-/// mihomo 原生读 Clash YAML，订阅解析出的节点 raw（Clash map）直接可用，
-/// SSR/VMess/VLESS/Trojan/Hysteria2/TUIC/AnyTLS/WireGuard 等协议全部由内核原生支持。
-///
-/// 路由设计：
-/// - 智能模式（rule）：本地/局域网直连 + 国内(GEOSITE/GEOIP cn)直连 + 其余走代理
-/// - 全局模式（global）：mihomo 内核 mode=global 时全部流量走内置 GLOBAL 组，
-///   由 Clash API PATCH /configs 热切换，不断网。
-/// - 模式/节点热切换全部走 Clash API（external-controller），
-///   切节点时 select 组管智能模式、GLOBAL 组管全局模式。
 class MihomoConfigBuilder {
-  /// UDP + TLS（QUIC/自定义 TLS）协议：证书校验放宽的适用类型
   static const _udpTlsTypes = {'hysteria', 'hysteria2', 'tuic'};
 
   MihomoConfigBuilder._();
@@ -25,14 +13,6 @@ class MihomoConfigBuilder {
         16, (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
   }
 
-  /// 生成完整 mihomo 配置（Map 形式，由调用方序列化为 YAML 写入文件）。
-  ///
-  /// [nodes] 订阅解析出的节点（raw 为 Clash YAML 原始 map）
-  /// [selectedTag] 当前选中节点的 name（select 组默认项）
-  /// [smartMode] true=Rule 智能分流 / false=Global 全局代理
-  /// [tunMode] 'auto'=TUN+系统代理 / 'force'=仅 TUN / 'off'=仅系统代理
-  /// [geoReady] 离线 geo 数据(country.mmdb/geosite.dat)是否已就位；
-  ///            缺失时智能模式降级为「全部走代理」，避免内核起不来
   static Map<String, dynamic> build({
     required List<ProxyNode> nodes,
     required String selectedTag,
@@ -40,73 +20,22 @@ class MihomoConfigBuilder {
     String dns = '223.5.5.5',
     String tunMode = 'off',
     String logLevel = 'warning',
-    /// DNS 模式：auto / fake-ip / redir-host
     String dnsMode = 'auto',
     bool bypassLan = true,
     int localPort = 2080,
     int clashApiPort = 9090,
     bool geoReady = true,
     String? clashApiSecret,
-    /// TUN 栈（Android 机型兼容性切换；桌面 TUN 场景也可用）
     String tunStack = 'gvisor',
-    /// 「必须走代理」的域名后缀（用户自定义 + App 内置默认，见
-    /// [defaultForceProxyDomains]）：生成 `DOMAIN-SUFFIX,xxx,select`，**排在
-    /// 所有直连规则之前**，覆盖 GEOSITE/GEOIP 的国内判定。
-    ///
-    /// 为什么必须有：智能模式（rule）的判据是「国内直连、其余走代理」，而
-    /// chatgpt.com / gemini.google.com / linkedin.com / tiktok.com 这类站点
-    /// 经常出现两种误判 ——
-    ///   ① 被国内 DNS 解析出「被污染但落在 CN 段」的 IP → GEOIP,CN 命中 → 直连 →
-    ///      必然打不开（全局模式能开，因为全局不判 GEOIP）；
-    ///   ② 少数字节系 CDN 域名（tiktokcdn/tiktokv 等）被 geolocation-cn 收录 →
-    ///      GEOSITE,cn 命中 → 直连。
-    /// 这两类只有「显式指定走代理」才稳，所以做成内置默认名单 + 用户可追加。
     List<String> forceProxyDomains = const [],
 
-    /// 用户自定义直连名单，三类条目（命中 DIRECT，优先级最高）：
-    /// - 域名后缀（如 example.com）→ DOMAIN-SUFFIX
-    /// - `IP-CIDR:` 前缀 + IP 段（如 IP-CIDR:192.168.1.0/24）→ IP-CIDR
-    /// - `DOMAIN:` 前缀 + 精确域名（如 DOMAIN:portal.example.com）→ DOMAIN
     List<String> bypassDomains = const [],
-    /// 主 DNS 服务器列表（非空时替换单值 [dns]，dns.nameserver 写入列表）
     List<String> dnsNameservers = const [],
-    /// 追加到 fake-ip-filter 的域名/通配（如 `*.lan`；仅 fake-ip 生效时写入）
     List<String> fakeIpFilterExtra = const [],
-    /// UDP+TLS 协议（hysteria/hysteria2/tuic）是否放宽证书校验（默认 true）。
-    /// 这些协议的链接普遍使用伪装 SNI + 不匹配证书，开启校验必然握手失败；
-    /// 见下方写入 `skip-cert-verify` 处的实测说明。
     bool udpSkipCertVerify = true,
-    /// TUN 是否由内核自己建接口/推路由（桌面 true；Android false —— 路由由
-    /// 原生 VpnService 全量下发，非 root 不改路由表）。由调用方按平台传入，
-    /// 生成器保持纯函数、便于测试。
     bool tunAutoRoute = false,
-    /// TUN 的 fd 是否由**外部注入**（Android VpnService / iOS PacketTunnel 扩展）。
-    ///
-    /// iOS 专用：用 `.mrs` 规则集（`RULE-SET,cn`）替代 `GEOSITE,cn`。
-    ///
-    /// 为什么必须换：mihomo 加载 `GEOSITE,cn` 会用 succinct 匹配器把 11 万条域名
-    /// 建成内存索引，**启动期一次申请约 74MB 堆**（本机实测：HeapAlloc 峰值 74MB、
-    /// 进程 RSS 167MB、耗时 146ms）。iOS 的 PacketTunnel 扩展内存上限只有几十 MB
-    /// —— 真机表现就是内核刚起 ~200ms 被系统直接杀掉，一行日志都没有（连
-    /// stderr 都是空的），App 侧只能看到「内核启动超时」。
-    ///
-    /// `.mrs` 是 mihomo 自己的规则集格式（zstd + 可直接查表，无需建索引）：
-    /// 同样 11 万条域名，实测堆 +2MB、启动 15ms、RSS 50MB（规则数 111021，与
-    /// GEOSITE,cn 的 110984 条等价）。文件缺失时该规则不匹配 → 退化为全代理，
-    /// 内核照常启动（已实测），不会把连接搞挂。
     bool useMrsRuleSet = false,
 
-    /// iOS 上必须为 true：那边的 fd 是我们用 `socketpair` 做用户态桥造的
-    /// （iOS 16.4+ 的 `NEPacketTunnelFlow` 不再暴露 utun fd，详见
-    /// ios/PacketTunnel/PacketTunnelProvider.swift 的 PacketBridge 说明）。
-    /// 而 mihomo 在 Darwin 上**默认 `recvmsgx: true`**，它会在建 TUN 时对 fd 做
-    /// utun 专属的 `setsockopt(UTUN_OPT_MAX_PENDING_PACKETS)`，非 utun fd 会直接
-    /// 失败 —— 实测（本地同版本内核复现）：
-    ///   Start TUN listening error: configure tun interface:
-    ///   SetsockoptInt UTUN_OPT_MAX_PENDING_PACKETS: operation not supported on socket
-    /// 真机表现就是扩展日志停在「调用 MihomelibStart…」之后、内核永远起不来。
-    /// 关掉它（`recvmsgx: false`）后本地端到端验证通过：灌进去的 DNS 查询被内核
-    /// 劫持并原样回包。
     bool tunFdInjected = false,
   }) {
     final secret = clashApiSecret ?? generateSecret();
@@ -336,15 +265,6 @@ class MihomoConfigBuilder {
     return cfg;
   }
 
-  /// 节点列表 → mihomo `proxies` 数组（**生产配置与测速专用内核共用同一份**）。
-  ///
-  /// 之所以抽成独立方法：测速专用内核（[buildProbe]）必须与真实连接使用
-  /// **完全相同的节点序列化**，否则会出现「测速通过但连不上」（或反之）——
-  /// 那就又变回了一种更隐蔽的假阳性。
-  ///
-  /// 返回的 `names` 为**过滤后**（server/port 有效）的 tag 列表，保持原顺序、
-  /// 不去重（调用方依赖它与旧行为逐字节一致）；`proxies` 已按 tag 去重
-  /// （同名节点 mihomo 会静默覆盖，App 侧依赖 tag 唯一做测速/切换）。
   static ({List<Map<String, dynamic>> proxies, List<String> names})
       buildProxyMaps(List<ProxyNode> nodes,
           {bool udpSkipCertVerify = true}) {
@@ -420,33 +340,6 @@ class MihomoConfigBuilder {
     );
   }
 
-  /// 测速专用内核的最小配置（**不带任何入站监听、不建 TUN、不碰系统代理**）。
-  ///
-  /// 为什么需要它：内核测速（`/proxies/{name}/delay`）要求有一个**运行中**
-  /// 的内核。用户点「测速」时通常还没连接（正在挑节点），于是：
-  /// - 桌面端：临时起一个只做延迟探测的内核实例（本方法生成的配置），测完即收；
-  /// - 移动端：内核跑在系统隧道进程里，App 起不了第二个实例 → 提示先连接。
-  ///
-  /// 与生产配置的**有意差异**（每一处都是为了让临时实例与真实连接零冲突）：
-  /// - 不写 `mixed-port` / `port` / `socks-port`：没有入站监听，不可能占用
-  ///   用户的 2080，也不可能被误当成系统代理目标；
-  /// - 没有 `tun` 段：不会创建虚拟网卡、不动路由表（无需管理员权限）；
-  /// - `rules: [MATCH,DIRECT]` 且不引用 GEOSITE/GEOIP：无需 geo 数据文件，
-  ///   内核绝不会在启动时联网下载 geodata；
-  /// - `proxies` 与真实连接完全一致（同一份 [buildProxyMaps]），保证
-  ///   「测速通过 ⇔ 真连接可用」。
-  /// 内置「必须走代理」域名后缀。
-  ///
-  /// 覆盖国内网络下**必须**走代理的常见站点，避免智能模式把它们判成直连：
-  ///   · AI：ChatGPT / OpenAI、Gemini / Google AI Studio、Claude / Anthropic、
-  ///     Copilot、Perplexity、Grok；
-  ///   · 社交/内容：LinkedIn、TikTok、X/Twitter、Facebook/Instagram、Reddit、
-  ///     Telegram、Discord、YouTube（含 googlevideo CDN，避免部分 CDN 域名走直连）；
-  ///   · 流媒体：Netflix、Disney+、Spotify。
-  ///
-  /// 只放「后缀」，命中即走代理；用户可在设置里追加自己的域名。
-  /// 注意：不要放 google.com 这种过宽的后缀 —— 国内可直连的 Google 静态资源
-  /// （gstatic 等）走代理反而更慢，宽泛的域名交给规则里的 MATCH 兜底即可。
   static const List<String> defaultForceProxyDomains = [
     // AI
     'openai.com',
@@ -504,7 +397,6 @@ class MihomoConfigBuilder {
     'spotify.com',
   ];
 
-  /// 域名清单规整：去空白、去协议/路径、小写、去重（保持顺序）
   static List<String> _normalizeDomains(Iterable<String> raw) {
     final out = <String>[];
     for (final v in raw) {
@@ -528,7 +420,6 @@ class MihomoConfigBuilder {
     List<String> dnsNameservers = const [],
     String logLevel = 'warning',
     bool udpSkipCertVerify = true,
-    /// 只测这些 tag（null = 全部）。节点很多时把探测内核缩到最小内存占用。
     Set<String>? onlyTags,
   }) {
     final secret = clashApiSecret ?? generateSecret();
@@ -564,9 +455,6 @@ class MihomoConfigBuilder {
     };
   }
 
-  /// 端口健壮化：返回合法的 (localPort, clashApiPort)。
-  /// - 越界（<1024 / >65535，含 0 与负数）→ 回退该端口默认值
-  /// - 两者相等（内核会 bind 冲突）→ clashApiPort 让位到另一个默认端口
   static ({int localPort, int clashApiPort}) _sanitizePorts(
       int localPort, int clashApiPort) {
     int fix(int v, int fallback) => (v >= 1024 && v <= 65535) ? v : fallback;
@@ -576,14 +464,6 @@ class MihomoConfigBuilder {
     return (localPort: lp, clashApiPort: ap);
   }
 
-  /// 把一条直连名单条目转换为 DIRECT 规则（0 或 1 条）。
-  ///
-  /// - `IP-CIDR:` 前缀 → `IP-CIDR,<段>,DIRECT`
-  /// - `DOMAIN:` 前缀 → `DOMAIN,<精确域名>,DIRECT`
-  /// - 其它（域名后缀，旧格式不变）→ `DOMAIN-SUFFIX,<x>,DIRECT`
-  ///
-  /// 前缀大小写不敏感（存储/展示统一大写规范形）；值为空时返回空列表
-  /// （不产出垃圾规则）。段内多余空白被裁剪。
   static List<String> _bypassRules(String entry) {
     final e = entry.trim();
     if (e.isEmpty) return const [];
@@ -599,13 +479,6 @@ class MihomoConfigBuilder {
     return ['DOMAIN-SUFFIX,$e,DIRECT'];
   }
 
-  /// 序列化为 YAML 字符串（mihomo 兼容子集）。
-  ///
-  /// 实现要点：
-  /// - Map 顶层键为 `key: value`，嵌套 map/list 逐层缩进；
-  /// - proxies/proxy-groups 等对象列表用 flow 风格 `- {k: v}` 紧凑输出；
-  /// - 标量按 YAML 规则加引号（含特殊字符 / 数字外观 / 布尔外观等），
-  ///   避免节点名里的 `: # , { }` 等破坏结构。
   static String encode(Map<String, dynamic> cfg) {
     final buf = StringBuffer();
     // 过滤 `_` 前缀的 app 元数据键（_localPort/_clashApiPort/_clashApiSecret/
@@ -645,16 +518,6 @@ class MihomoConfigBuilder {
     }
   }
 
-  /// 标量值 → YAML（字符串按需加引号，数字/布尔原样）。
-  ///
-  /// **白名单策略**：只有整串都落在「YAML 纯标量绝对安全」字符集里才不加引号；
-  /// 其余（制表符/换行/控制符、YAML 特殊 Unicode 分隔符、中文/emoji、各类标点）
-  /// 一律用双引号包起来再做转义。
-  ///
-  /// 为什么不再用旧的「黑名单」：旧实现只要漏掉一个字符，生成的配置就会在该行
-  /// 变成非法 YAML，内核直接 `Parse config error` 退出、整机连不上
-  /// （2026-11-02 09:38 的 `yaml: line 489: did not find expected ',' or '}'`
-  /// 就是这类事故）。白名单从根上消除「漏一个字符」的可能。
   static String _scalarToYaml(dynamic v) {
     if (v == null) return 'null';
     if (v is bool) return v ? 'true' : 'false';
@@ -673,9 +536,6 @@ class MihomoConfigBuilder {
     return s;
   }
 
-  /// YAML 双引号字符串转义：引号/反斜杠/换行/制表符/回车/控制字符，以及
-  /// YAML 1.1 的特殊换行符（NEL U+0085 / LS U+2028 / PS U+2029）全部转义，
-  /// 保证引号内的字节流永远不会破坏 flow 结构。
   static String _escapeYamlDoubleQuoted(String s) {
     final b = StringBuffer();
     for (final r in s.runes) {
@@ -719,7 +579,6 @@ class MihomoConfigBuilder {
     return b.toString();
   }
 
-  /// Map → flow 风格 {key: val, key: val}（用于 proxies 列表里的节点定义）
   static String _flowMap(Map m) {
     final parts = <String>[];
     for (final e in m.entries) {

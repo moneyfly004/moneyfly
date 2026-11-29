@@ -40,13 +40,11 @@ Map<String, dynamic> _subInfo() => {
       'status': 'active',
     };
 
-/// 服务端订阅原文（刷新后应换成本配置里的节点）
 String _clashYaml() => '''
 proxies:
   - {name: 刷新后节点, type: ss, server: 9.9.9.9, port: 8388, cipher: aes-128-gcm, password: pw}
 ''';
 
-/// 超长服务端文案：模拟「账号被禁用」时后端下发的长篇原文
 String _longServerMessage() =>
     '账户已被禁用，无法使用服务，请联系客服核实。' * 40; // ≈ 800 字
 
@@ -72,15 +70,12 @@ Widget _wrap(Widget child) => MaterialApp(
       ),
     );
 
-/// 构建页面。**不要**包在 runAsync 里：实测在 runAsync 里 pumpWidget 会让后续
-/// 下拉手势不再驱动刷新（RefreshIndicator 收不到完整的拖拽通知）。
 Future<void> _pump(WidgetTester tester, Widget page) async {
   await tester.pumpWidget(_wrap(page));
   await tester.pump();
   await tester.pump();
 }
 
-/// 换 mock：必须先重置 ApiClient 单例（它缓存了构造时的 dio）
 void _useDio(void Function(DioAdapter a) routes) {
   final dio = Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'));
   final adapter = DioAdapter(dio: dio);

@@ -14,7 +14,6 @@ import 'package:moneyfly/l10n/app_strings.dart';
 import 'package:moneyfly/pages/settings/bypass_page.dart';
 import 'package:moneyfly/theme/app_theme.dart';
 
-/// 小窗口（应用允许的最小窗口），Ahem 测试字体下依然不能溢出/不可点
 const Size _kMinWindow = Size(380, 620);
 
 Future<void> _pump(WidgetTester tester, {bool pushed = false}) async {

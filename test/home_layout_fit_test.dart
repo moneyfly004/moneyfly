@@ -34,7 +34,6 @@ import 'package:moneyfly/theme/app_theme.dart';
 Map<String, dynamic> _env(dynamic data) =>
     {'success': true, 'code': 0, 'message': '', 'data': data};
 
-/// 故意混入长国名（哈萨克斯坦 / 澳大利亚）压一压药丸宽度
 const _countries = ['HK', 'JP', 'US', 'KR', 'SG', 'TW', 'GB', 'DE', 'CA', 'AU', 'KZ'];
 
 Future<void> _pumpHome(WidgetTester tester, Size size,
@@ -108,7 +107,6 @@ Future<void> _pumpHome(WidgetTester tester, Size size,
 double _overflow(WidgetTester tester) =>
     tester.state<ScrollableState>(find.byType(Scrollable).first).position.maxScrollExtent;
 
-/// 所有国家药丸的屏幕矩形（顺序 = 网格顺序）
 List<Rect> _pillRects(WidgetTester tester) {
   final pills = find.byWidgetPredicate((w) =>
       w.key is ValueKey<String> &&

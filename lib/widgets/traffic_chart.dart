@@ -2,14 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../core/services/speed_series.dart';
 
-/// 一张卡片里画**两条曲线**：上行 / 下行，用颜色区分（用户要求）。
-///
-/// 之前是"上行一张卡、下行一张卡"，各自一条瞬时折线：
-///   - 看起来是两段互不相干的锯齿，"时断时续"；
-///   - 两张卡还占了两份高度，矮窗口下一屏放不下。
-///
-/// 现在：一张卡、同一量程、两条平滑曲线（各自渐变填充），
-/// 既是一个整体，也能一眼比较上下行的量级。
 class TrafficChart extends StatelessWidget {
   const TrafficChart({
     super.key,
@@ -22,20 +14,16 @@ class TrafficChart extends StatelessWidget {
     this.peakFloorMbps = 0.05,
   });
 
-  /// 上行速率采样（MB/s，1 秒一个，最新在末尾）
   final List<double> upSamples;
 
-  /// 下行速率采样（MB/s，同上）
   final List<double> downSamples;
 
   final Color upColor;
   final Color downColor;
   final double height;
 
-  /// 平滑窗口（秒）：越大越平稳，6 秒在"平稳"和"跟手"之间比较均衡
   final int window;
 
-  /// 量程下限：小流量（几十 KB/s）也能看见曲线，不会贴底像"没流量"
   final double peakFloorMbps;
 
   @override
@@ -57,7 +45,6 @@ class TrafficChart extends StatelessWidget {
   }
 }
 
-/// 纯绘制：两条曲线共用一套量程与坐标系。
 class TrafficChartPainter extends CustomPainter {
   TrafficChartPainter({
     required this.upSamples,

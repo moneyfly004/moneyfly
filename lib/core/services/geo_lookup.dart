@@ -8,44 +8,29 @@ import '../models/models.dart';
 import 'app_log.dart';
 import 'settings_store.dart';
 
-/// 真实出口国家检测：连接成功后，通过隧道（本地混合代理端口，设置页可改，
-/// 默认 2080）请求 IP 地理定位接口，返回**实际出口 IP 所在国家**——
-/// 不是按节点名猜测。
 class GeoLookupService {
   GeoLookupService._();
   static final GeoLookupService instance = GeoLookupService._();
 
-  /// 本地混合代理端口默认值（与设置默认一致；实际值每次查询时读设置，
-  /// 支持用户在设置页自定义端口）
   static const defaultPort = 2080;
 
-  /// 清理缓存（切换账号/登出时调用，避免旧账号出口残留展示）
   void clearCache() {
     _cachedCode = null;
     _cachedAt = DateTime.fromMillisecondsSinceEpoch(0);
   }
 
-  /// 国家码 → 展示名。
-  ///
-  /// `'XX'` 是「无法识别」的内部哨兵值（见 ProxyNode._inferCountry），
-  /// 绝不能原样显示 —— 用户看到的是一个写着「XX」的药丸（反馈原话：
-  /// 「快速切换国家会显示一个国家XX 是什么意思」）。统一走本地化文案。
   static String countryName(String? code) {
     final c = code?.toUpperCase();
     if (c == null || c.isEmpty || c == 'XX') return AppStrings.t('country_unknown');
     return ProxyNode.countryNames[c] ?? c;
   }
 
-  /// 结果缓存：连接成功后/切换节点会重复调用，10 分钟内命中直接返回，
-  /// 避免每次用户动作都触发 1-2 次经隧道的外呼(ip-api 无 key 限 45/min)
   String? _cachedCode;
   DateTime _cachedAt = DateTime.fromMillisecondsSinceEpoch(0);
   static const _cacheTtl = Duration(minutes: 10);
 
-  /// 最近一次定位失败时各源的错误摘要（供上层区分「节点不可用」与「目标侧问题」）
   String lastFailureDetail = '';
 
-  /// 把异常压成一句可读的中文原因（日志/UI 展示用，避免整段 DioException 堆栈）
   static String _brief(Object e) {
     final s = e.toString();
     if (s.contains('HandshakeException')) return 'TLS 握手被中断';
@@ -57,9 +42,6 @@ class GeoLookupService {
     return i >= 0 ? s.substring(i + 7, (i + 67).clamp(0, s.length)) : s;
   }
 
-  /// 走隧道查询真实出口国家码；失败返回 null（不阻塞连接流程）。
-  /// [force] 切换节点/国家、重新连接后出口 IP 已变，须强制重查绕过 TTL 缓存
-  /// —— 否则 10 分钟内一直返回旧国家，表现为「切了国家真实出口不变」。
   Future<String?> lookupViaProxy({bool force = false}) async {
     // 缓存命中（10min 内）直接返回；force 时跳过读缓存（仍会写入新结果）
     final now = DateTime.now();

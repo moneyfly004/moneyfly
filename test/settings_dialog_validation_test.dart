@@ -31,7 +31,6 @@ import 'package:moneyfly/theme/theme_controller.dart';
 
 const String _settingsKey = 'moneyfly_settings_v1';
 
-/// 起页面：380×620 是应用允许的最小窗口（对话框最挤的尺寸）
 Future<void> _pump(WidgetTester tester, {Size size = const Size(380, 620)}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -46,7 +45,6 @@ Future<void> _pump(WidgetTester tester, {Size size = const Size(380, 620)}) asyn
   await tester.pump(const Duration(milliseconds: 300));
 }
 
-/// 点开某一行（设置页是懒加载 ListView，目标行常在视口外）
 Future<void> _tapRow(WidgetTester tester, String title) async {
   final f = find.text(title);
   await tester.scrollUntilVisible(f, 220,
@@ -64,9 +62,6 @@ Finder _dlgField() => _inDialog(find.byType(TextField));
 String _fieldText(WidgetTester tester) =>
     tester.widget<TextField>(_dlgField()).controller!.text;
 
-/// 让真实的异步写盘跑完。设置写盘走 SerialExecutor + SharedPreferences 通道：
-/// pop 动画与微任务靠 pump 推进，而真正的落盘需要真实时间（纯 fake-async 的 pump
-/// 推不动它）—— 仓库惯例同 autostart_test.dart 的 _tapSwitch。
 Future<void> _flushWrites(WidgetTester tester) async {
   for (var i = 0; i < 3; i++) {
     await tester.pump(const Duration(milliseconds: 60));
@@ -76,7 +71,6 @@ Future<void> _flushWrites(WidgetTester tester) async {
   await tester.pump();
 }
 
-/// 点对话框里的「保存」：校验通过 → 对话框关闭 + 落盘；不通过 → 原地不动
 Future<void> _tapSave(WidgetTester tester) async {
   await tester.tap(_inDialog(find.text(AppStrings.t('save'))));
   await tester.pumpAndSettle();
@@ -89,13 +83,11 @@ Future<void> _tapCancel(WidgetTester tester) async {
   await _flushWrites(tester);
 }
 
-/// 对话框仍在（pumpAndSettle 之后再断言 —— 若真的 pop 了，动画已走完、找不到）
 void _expectDialogOpen() {
   expect(find.byType(AlertDialog), findsOneWidget,
       reason: '非法输入必须留在对话框里让用户就地改，不能关掉再弹 4 秒 snackbar');
 }
 
-/// 清掉 snackbar 的 4 秒定时器，避免测试结束时留下挂起 timer
 Future<void> _drainSnackBars(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 5));
   await tester.pumpAndSettle();

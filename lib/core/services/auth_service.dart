@@ -10,16 +10,10 @@ import 'subscription_scheduler.dart';
 import 'subscription_service.dart';
 import 'user_service.dart';
 
-/// 认证服务：登录 / 注册 / 验证码 / 找回密码 / 改密 / 登出
 class AuthService {
   AuthService._();
   static final AuthService instance = AuthService._();
 
-  /// 登录（账号/邮箱 + 密码）
-  ///
-  /// 登录成功后立刻拉取一次订阅信息并判定账号状态（到期 / 设备满 / 禁用 /
-  /// 未开通），让主页在展示前就已知道真实状态——而不是等首页异步拉订阅后才
-  /// 判断。该判定失败不阻塞登录（网络抖动时由首页横幅/连接门禁兜底）。
   Future<UserInfo> login(String account, String password) async {
     final data = await ApiClient.instance.post(Endpoints.login, data: {
       'username': account.trim(),
@@ -41,12 +35,10 @@ class AuthService {
     return UserInfo.fromJson(user is Map ? Map<String, dynamic>.from(user) : const {});
   }
 
-  /// 发送邮箱验证码（注册用）
   Future<void> sendRegisterCode(String email) async {
     await ApiClient.instance.post(Endpoints.sendCode, data: {'type': 'email', 'email': email.trim()});
   }
 
-  /// 注册
   Future<void> register({
     required String username,
     required String email,
@@ -63,12 +55,10 @@ class AuthService {
     });
   }
 
-  /// 发送重置密码验证码
   Future<void> sendForgotCode(String email) async {
     await ApiClient.instance.post(Endpoints.forgotPassword, data: {'email': email.trim()});
   }
 
-  /// 重置密码
   Future<void> resetPassword({
     required String email,
     required String code,
@@ -81,8 +71,6 @@ class AuthService {
     });
   }
 
-  /// 修改密码（登录态）
-  /// 后端字段为 current_password + new_password（曾误用 old_password 导致永远失败）
   Future<void> changePassword({required String oldPassword, required String newPassword}) async {
     await ApiClient.instance.post(Endpoints.changePassword, data: {
       'current_password': oldPassword,
@@ -90,14 +78,6 @@ class AuthService {
     });
   }
 
-  /// 登出 = 出厂级本地重置（尽力而为：后台调用失败不阻塞）。
-  ///
-  /// 客户退出账号后必须**删除原来的配置文件**，保证下次（换号/重登）从零
-  /// 拉取订阅，看不到上一个账号的任何残留：
-  /// 1. 断开内核并删除磁盘上的节点/内核配置、规则集、订阅缓存、日志、
-  ///    token 与全部偏好（AppDataCleaner，保留 install_id —— 它只随卸载消失）；
-  /// 2. 清空内存残留：账号状态判定、订阅节点缓存、仪表盘缓存、连接器状态；
-  /// 3. 停掉「定时更新订阅」调度器；主题回系统默认、崩溃日志开关复位。
   Future<void> logout() async {
     try {
       // _noSessionExpired：logout 自身 401 不触发会话过期回调，

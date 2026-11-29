@@ -8,22 +8,17 @@ import '../models/models.dart';
 import '../utils/serial_executor.dart';
 import 'local_paths.dart';
 
-/// 支付 / 套餐目录服务：支付方式列表 + 套餐列表。
-/// 目录数据变化频率低，做内存 + 磁盘缓存，购买页冷启动先展示、后台刷新，
-/// 避免每次进入都整页转圈。
 class PaymentService {
   PaymentService._();
   static final PaymentService instance = PaymentService._();
 
   static const _cacheFileName = 'package_catalog.json';
 
-  /// 磁盘缓存写串行队列，避免 plans/methods 两个写方并发交错
   static final SerialExecutor _cacheIoQueue = SerialExecutor();
 
   List<Plan>? _plans;
   List<PayMethod>? _methods;
 
-  /// 套餐列表（[force] 强制刷新；默认命中内存缓存）
   Future<List<Plan>> plans({bool force = false}) async {
     if (!force && _plans != null) return _plans!;
     final data = await ApiClient.instance.get(Endpoints.packages);
@@ -36,7 +31,6 @@ class PaymentService {
     return list;
   }
 
-  /// 支付方式列表（[force] 强制刷新；默认命中内存缓存）
   Future<List<PayMethod>> methods({bool force = false}) async {
     if (!force && _methods != null) return _methods!;
     final data = await ApiClient.instance.get(Endpoints.paymentMethods);
@@ -50,7 +44,6 @@ class PaymentService {
     return list;
   }
 
-  /// 读取磁盘缓存的目录（冷启动进入购买页先展示，再后台刷新）
   Future<({List<Plan> plans, List<PayMethod> methods})?> loadCatalog() async {
     try {
       final f = await _cacheFile();
@@ -71,7 +64,6 @@ class PaymentService {
     return null;
   }
 
-  /// 把已有目录注入内存缓存（不落盘；购买页冷启动展示磁盘缓存用）
   void adoptCatalog(List<Plan> plans, List<PayMethod> methods) {
     _plans = plans;
     _methods = methods;

@@ -9,11 +9,6 @@ import 'package:moneyfly/core/services/local_paths.dart';
 import 'package:moneyfly/core/services/subscription_cache.dart';
 import 'package:moneyfly/core/services/update_service.dart';
 
-/// 本地数据清理 / 订阅缓存 单测：
-/// - 订阅缓存：写入 → 同版本读取 → 版本升级失效删除 → 清除；
-/// - 首启清理（install_id 缺失 = 全新安装/数据被清）：旧缓存与偏好被清除、
-///   标记被写入；
-/// - 老安装启动：仅让版本过期的缓存失效（同版本缓存保留，下次启动可兜底）。
 void main() {
   late Directory tmp;
 

@@ -3,14 +3,6 @@ import 'package:moneyfly/core/api/server_pool.dart';
 import 'package:moneyfly/core/services/subscribe_url_failover.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 线路优化的回归测试（①用户选择 vs 实际生效 ②兜底提示 ③失败冷却 ④并行竞速 ⑦诊断）。
-///
-/// 背景：换线路后订阅必须走新线路（已由 server_line_switch_test 覆盖），但还有四个
-/// 真实体验问题：
-///   · 自动兜底会**悄悄改掉**用户在设置里选的线路 → 用户以为"选了没用"；
-///   · 兜底生效完全静默 → 用户不知道发生了什么；
-///   · 每条不可达域名每次刷新都要白等一次连接超时（12s）→ "更新订阅像卡住"；
-///   · 排查时看不到"哪个域名、什么原因失败"。
 const _token = 'token=abcdef0123456789';
 const _yaml = '''
 proxies:

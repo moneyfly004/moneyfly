@@ -1,4 +1,3 @@
-/// 数据模型（与 myweb 后端字段逐一对齐）
 library;
 
 // ============ 用户 ============
@@ -8,8 +7,6 @@ class UserInfo {
   final String email;
   final double balance;
   final bool isAdmin;
-  /// 账号是否启用（后端 users.is_active；禁用账号 = 被管理员封禁，
-  /// 无法使用任何服务。登录接口不返回该字段，默认按启用处理）
   final bool isActive;
 
   UserInfo({
@@ -31,7 +28,6 @@ class UserInfo {
       );
 }
 
-/// /users/dashboard-info 返回（我的页数据源）
 class DashboardInfo {
   final String username;
   final String email;
@@ -43,7 +39,6 @@ class DashboardInfo {
   final String expireTime;
   final int remainingDays;
   final bool hasSpecialNodes;
-  /// 账号是否启用（users.is_active；false = 账号被禁用）
   final bool isActive;
 
   DashboardInfo({
@@ -74,11 +69,8 @@ class DashboardInfo {
         isActive: j['is_active'] != false,
       );
 
-  /// 订阅是否生效（后端 subscription_status: active / inactive / disabled 等，
-  /// 只有 active 视为生效；未设置视为无订阅）
   bool get hasSubscription => subscriptionStatus == 'active';
 
-  /// 序列化（本地磁盘缓存用），字段名与后端 JSON 一致
   Map<String, dynamic> toJson() => {
         'username': username,
         'email': email,
@@ -95,14 +87,10 @@ class DashboardInfo {
 }
 
 // ============ 订阅 ============
-/// /user/subscribe（XBoard 兼容）
 class SubscriptionInfo {
   final String subscribeUrl;
   final String? universalUrl;
 
-  /// 备用订阅地址（后端 subscription_backup_domains 下发的其它域名，token 相同、配置一致）。
-  /// 主地址在当前网络打不开时（域名被墙/线路不通），按顺序尝试这些地址即可拿到同一份订阅。
-  /// 轮换逻辑见 `services/subscribe_url_failover.dart`。
   final List<String> subscribeUrls;
   final DateTime? expireTime;
   final int deviceLimit;
@@ -110,11 +98,8 @@ class SubscriptionInfo {
   final int remainingDays;
   final bool isExpired;
   final String status;
-  /// 订阅是否启用（后端 subscriptions.is_active；false = 订阅被管理员停用）
   final bool isActive;
 
-  /// 账号是否被管理员禁用（后端 account_disabled=true）。
-  /// 与「套餐被停用」区分：账号禁用要提示联系客服，套餐停用才提示续费/升级。
   final bool accountDisabled;
 
   SubscriptionInfo({
@@ -154,10 +139,6 @@ class SubscriptionInfo {
     );
   }
 
-  /// 订阅真正生效（启用 + 状态 active + 未过期 + 有订阅地址）
-  /// status 比较不区分大小写：后端若把 `active` 写成 `Active`/`ACTIVE`，
-  /// 旧实现会判为「未生效」→ 走 _dropAllCaches() 清空订阅缓存，用户表现为
-  /// 「订阅突然全没了」。
   bool get hasSubscription =>
       subscribeUrl.isNotEmpty &&
       isActive &&
@@ -299,7 +280,6 @@ class OrderItem {
       };
 }
 
-/// 订单状态查询结果
 class OrderStatus {
   final String orderNo;
   final String status;
@@ -334,10 +314,6 @@ class DeviceInfo {
   final String deviceType;
   final String deviceModel;
   final String deviceBrand;
-  /// 硬件指纹哈希（后端字段 device_hw_fp，来自客户端上报的 X-MF-Device-Fp）。
-  /// 用于在设备列表里**精确**认出本机：同型号两台电脑的机型/品牌完全一样，
-  /// 只看机型会把别人的机器误标成「本机」。老后端不下发此字段时为空串，
-  /// 调用方应退回机型+品牌启发式判断。
   final String deviceHwFp;
   final String ipAddress;
   final String location;
@@ -347,14 +323,9 @@ class DeviceInfo {
   final String softwareVersion;
   final bool isActive;
   final bool isAllowed;
-  /// 设备是否在线（后端按最近访问时间窗口计算；与 is_active（注册启用）
-  /// 区分：is_active 只增不减导致「永久在线」，online 才反映真实活跃状态）
   final bool online;
-  /// 后端按「设备自己的回拉节奏」算出的三档状态：active / recent / offline。
-  /// 比 online 布尔更细（活跃 / 近期用过 / 离线），列表直接显示中文标签。
   final String activityState;
   final String activityStateLabel;
-  /// 距最近一次拉订阅的秒数（负数/缺省表示未知），用于显示「X 前」
   final int activityAgoSeconds;
   final String lastSeen;
   final String lastAccess;
@@ -423,15 +394,6 @@ class DeviceInfo {
   String get displayName => deviceName.isNotEmpty ? deviceName : (osName.isNotEmpty ? osName : '未知设备');
 }
 
-/// 设备列表响应里的「是否允许用户删除设备」开关（后台：系统设置 → 用户与注册）。
-///
-/// 后端在 `GET /subscriptions/devices` 的 data 里随列表实时下发
-/// `allow_delete_device`（true = 用户端显示删除按钮；false = 不显示，改为引导
-/// 升级设备数量）。后端 `DELETE /devices/:id` 也会按同一开关做服务端拦截。
-///
-/// **安全默认 false**：字段缺失（旧后端 / XBoard 兼容返回 / 无订阅时后端返回
-/// 空数组）或类型异常时一律按「不可删除」处理 —— 宁可不显示删除入口，也不能
-/// 让用户点了才被 403 拒绝（那种「按钮点了报错」的体验等同于 bug）。
 bool parseAllowDeleteDevice(dynamic body) {
   if (body is! Map) return false;
   final v = body['allow_delete_device'];
@@ -441,14 +403,11 @@ bool parseAllowDeleteDevice(dynamic body) {
   return false;
 }
 
-/// 设备列表 + 删除策略：一次请求同时拿到列表与开关，避免页面渲染时
-/// 「列表已到、开关未到」的中间态（否则会出现删除按钮闪一下又消失）。
 class DeviceListResult {
   const DeviceListResult({required this.devices, required this.allowDelete});
 
   final List<DeviceInfo> devices;
 
-  /// 是否允许删除设备（见 [parseAllowDeleteDevice]，默认 false）。
   final bool allowDelete;
 
   static const empty = DeviceListResult(devices: [], allowDelete: false);
@@ -515,7 +474,6 @@ class Coupon {
         isActive: j['is_active'] != false,
       );
 
-  /// 计算折后金额
   double applyTo(double amount) {
     if (discountType == 'fixed') return (amount - discountValue).clamp(0.01, amount);
     return (amount * (1 - discountValue / 100)).clamp(0.01, amount);
@@ -564,8 +522,6 @@ class ProxyNode {
     this.online = true,
   }) : raw = raw ?? {};
 
-  /// 克隆（含当前测速状态）。测速/列表替换用副本，避免把结果就地写进
-  /// 正在被 UI/内核引用的节点对象（断开瞬间在途测速会把整批标离线）。
   ProxyNode clone() => ProxyNode(
         tag: tag,
         type: type,
@@ -587,18 +543,11 @@ class ProxyNode {
         online: online,
       );
 
-  /// 是否 UDP-only 协议（hysteria / hysteria2 / tuic / wireguard）。
-  /// 这类协议无 TCP 监听，未连接时的「裸 TCP 测速」必然失败而误判离线；
-  /// 真实延迟需走内核 /proxies/{tag}/delay 实测。
   bool get isUdpOnly =>
       const {'hysteria', 'hysteria2', 'tuic', 'wireguard'}.contains(type);
 
-  /// 是否为面板展示性伪节点（见 [isPanelPseudoNode]）。
   bool get isPanelPseudo => isPanelPseudoNode(tag, server);
 
-  /// 国家/地区中文名（ISO 3166 两位码）。覆盖 VPN 服务商常见的全部落地区域;
-  /// 未收录的合法代码 UI 直接显示代码本身，旗帜由 [flagEmoji] 按码计算，
-  /// 不会再出现「节点存在但归到『其他』」的情况。
   static const countryNames = {
     // 东亚
     'HK': '香港', 'MO': '澳门', 'TW': '台湾', 'JP': '日本', 'KR': '韩国',
@@ -653,8 +602,6 @@ class ProxyNode {
     'RW': '卢旺达', 'MU': '毛里求斯', 'SC': '塞舌尔',
   };
 
-  /// 由 ISO 两位码计算国旗 emoji（区域指示符拼合），任意国家零维护;
-  /// 无效码 / 'XX'（未识别）回退地球图标。
   static String flagEmoji(String? code) {
     final c = code?.toUpperCase();
     if (c == null || c.length != 2 || c == 'XX') return '\u{1F310}';
@@ -665,15 +612,12 @@ class ProxyNode {
 
   String get flag => flagEmoji(countryCode);
 
-  /// 展示名：已收录 → 中文名；合法但未收录 → 代码本身（不再一律「其他」）
   String get regionName {
     final c = countryCode?.toUpperCase();
     if (c == null || c == 'XX') return '其他';
     return countryNames[c] ?? c;
   }
 
-  /// 节点列表国家/地区展示顺序：热门在前（港·日·新·美，用户指定），
-  /// 其余按「距中国远近」由近及远。三端节点列表统一用此顺序。
   static const countryOrder = <String>[
     // 热门（固定置顶顺序）
     'HK', 'JP', 'SG', 'US',
@@ -707,9 +651,6 @@ class ProxyNode {
     'UG', 'AO', 'ZW', 'SN', 'CM', 'RW', 'MU', 'SC',
   ];
 
-  /// 国家排序权重：越小越靠前。已列入按其位次；合法但未列入的代码按
-  /// 字母序稳定分组（200~875，保证同国节点聚在一起且排在「未知」前）；
-  /// 未知（null/XX/非法）→ 999 恒最后。
   static int countryRank(String? code) {
     if (code == null || code.length != 2) return 999;
     final c = code.toUpperCase();
@@ -721,8 +662,6 @@ class ProxyNode {
     return 200 + a * 26 + b;
   }
 
-  /// 节点列表统一比较器：国家（距中国远近/热门）→ 在线优先 → 延迟升序 → 名称。
-  /// 同一国家内在线且低延迟的排前，未测速/离线的靠后。
   static int compareForList(ProxyNode a, ProxyNode b) {
     final ra = countryRank(a.countryCode);
     final rb = countryRank(b.countryCode);
@@ -736,7 +675,6 @@ class ProxyNode {
     return a.tag.compareTo(b.tag);
   }
 
-  /// 由 Clash YAML 节点 map 构造
   factory ProxyNode.fromClashMap(Map<String, dynamic> m) {
     final tag = m['name']?.toString() ?? '未命名节点';
     final server = m['server']?.toString() ?? '';
@@ -765,12 +703,6 @@ class ProxyNode {
     );
   }
 
-  /// 短代码匹配（jp-1、US_02、hk01、sg-premium 等）。
-  /// 两侧必须是非字母（避免 CHINA 误匹配 IN）。刻意排除的高误判码：
-  ///  - CN：节点名常见「CN2/CN2 GIA」线路标注，会整批误判成中国
-  ///  - LA：美国节点常用 LA 指洛杉矶，不能按老挝解析
-  ///  - ME：常被用作「中东/Middle East」区域缩写，黑山只认全称
-  ///  - BT：中文节点常见「禁BT」标注，不丹只认全称
   static final _prefixCodeRe = RegExp(
     r'(?:^|[^A-Z])('
     r'HK|MO|TW|JP|KR|MN'
@@ -1030,19 +962,6 @@ class ProxyNode {
   }
 }
 
-/// 面板展示性伪节点判定（📢官网 / ⏰到期 / 📱设备 / 💬客服 / 🎯 等，
-/// `server` 是 `baidu.com:1234` 这类占位地址）。
-///
-/// 为什么要有这个判据：这些条目**不是节点**，只是机场用来在客户端列表里
-/// 显示公告/客服链接的占位项（真实订阅里就有 3~5 个）。
-///
-/// 主过滤点在订阅解析阶段（`SubscriptionService._nodesFromYamlMap`），所以它们
-/// 正常情况下**根本不会出现在节点列表里**。测速侧（[SpeedTester] / 内核探测）
-/// 仍然用同一判据再兜一次，原因是对它们做 TCP 测速会连上**真实的 baidu.com**，
-/// 得到一个「很健康的 8ms」，用户会以为捡到超快节点 —— 一旦哪个入口绕过了
-/// 订阅解析，这就是一个安静的假阳性。
-///
-/// 统一口径：**跳过且不给数字**（延迟 -1），而不是给一个假延迟。
 bool isPanelPseudoNode(String tag, String server) {
   const markers = ['📢', '⏰', '📱', '💬', '🎯', '🚀', '♻️', '🔯', '🔮', '🛑', '🐟'];
   return markers.any(tag.contains) || server == 'baidu.com';

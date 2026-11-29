@@ -4,9 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:moneyfly/core/services/speed_series.dart';
 
-/// 首页速率图的要求（用户提出）：要像 FlClash 那样是**一条连续的整体曲线**，
-/// 连着的时候一直在走；不能是每秒跳动的尖刺 —— 尖刺会让客户误以为
-/// "没有流量在传 / 时断时续"。这里把三个纯计算钉住。
 void main() {
   test('滑动平均抹平毛刺：突发-空闲交替的采样不再"一跳一跳"', () {
     // 典型的间歇流量：1 秒有、1 秒没有（旧实现画出来就是锯齿）

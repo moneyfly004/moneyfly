@@ -31,11 +31,9 @@ Widget _wrap(Widget child) => MultiProvider(
       child: MaterialApp(theme: buildMoneyFlyTheme(), home: child),
     );
 
-/// 限定在弹窗内查找控件（设置行的描述文案常与选项文案撞词）
 Finder _inDialog(Finder matching) =>
     find.descendant(of: find.byType(Dialog), matching: matching);
 
-/// 设置页是懒加载 ListView，目标行常在视口外
 Future<void> _scrollTo(WidgetTester tester, String title) async {
   final f = find.text(title);
   await tester.scrollUntilVisible(f, 220,

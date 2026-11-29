@@ -26,8 +26,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yaml/yaml.dart';
 
-/// 本次事件中确认泄露的确切值（掩码见报告；此处按需完整比对，因为
-/// "文件里再出现这一串"本身就是失败条件）。新增泄露事件时往这里加。
 const _incidentBlocklist = <String>[
   '152.69.220.212', // hy2 真实节点 IP
   '203.10.96.138', // vless reality 真实节点 IP
@@ -40,40 +38,29 @@ const _incidentBlocklist = <String>[
   'fd26d49a', // reality 真实 short-id
 ];
 
-/// 防线自身的文件必然要写出黑名单字面量（否则无法比对），因此只对它们跳过
-/// 「硬黑名单」这一项；节点链接 / 公网 IP:端口 / REALITY 公钥 / 对内标记
-/// 四项**照查**，所以把真实节点藏进防线文件里照样会被抓出来。
 const _guardFiles = <String>{
   'test/no_test_node_data_test.dart',
   'tool/scan_release_artifacts.py', // 产物防线：扫真实安装包，同一份黑名单
 };
 
-/// 允许出现的 REALITY 公钥：只登记**明确是假的**（一次性生成、不对应任何
-/// 真实节点；内核会校验 X25519 合法性，所以不能随便写占位文本）。
 const _allowedRealityPbk = <String>[
   'EXAMPLE_pbk_0000000000000000000000000000',
   'HQ_-6oB8xn2u6GDOAerqTuysOQFAvpA1FpiXG5H-ySI',
 ];
 
-/// 节点链接（含简写 hy2://）——只取 `//` 或 `@` 之后的主机部分。
 final _nodeUri = RegExp(
   r'\b(?:vless|vmess|trojan|hysteria2|hysteria|hy2|anytls|tuic|ssr|ss|socks5|socks|wireguard)://'
   r'(?:[^\s/?#@]*@)?([A-Za-z0-9.\-]+)',
 );
 
-/// 任何"IP:端口"（用于兜底捕获非链接形态，如 YAML 里的 server: ... port: ...）
 final _ipPort = RegExp(r'\b((?:\d{1,3}\.){3}\d{1,3}):(\d{2,5})\b');
 
-/// REALITY 公钥出现处（链接 query 与 Clash map 两种写法都要覆盖）
 final _pbk = RegExp(r'(?:pbk=|public-key:\s*|"public-key":\s*")([A-Za-z0-9_\-]{20,})');
 
-/// 长 base64 段（订阅整份常常是「base64 包一层」，直接扫原文会漏）
 final _b64Run = RegExp(r'[A-Za-z0-9+/_\-]{64,}={0,2}');
 
-/// 「会进包」的路径里不允许出现的对内标记
 const _internalMarkers = <String>['内测', '公测', '体验节点', '测试账号', '测试订阅'];
 
-/// 文档/保留地址：这些 IP 出现多少次都不算泄露
 final _allowedIpPrefixes = <String>[
   // 私网 / 回环 / 链路本地 / CGNAT / fake-ip / 组播
   '10.', '127.', '192.168.', '172.16.', '172.17.', '172.18.', '172.19.',
@@ -87,7 +74,6 @@ final _allowedIpPrefixes = <String>[
   '9.9.9.9', '1.2.3.', '5.6.7.', '1.1.1.2', '2.2.2.1', '198.51.100.',
 ];
 
-/// 允许出现的域名后缀（文档域）
 final _allowedDomainSuffixes = <String>[
   'example.com', 'example.org', 'example.net', 'example', 'invalid', 'test',
   'localhost', 'local', 'lan', 'apple.com', 'gstatic.com', 'github.com',
@@ -97,7 +83,6 @@ final _allowedDomainSuffixes = <String>[
   'stackoverflow.com', 'cloudflare.com', 'google.com', 'microsoft.com',
 ];
 
-/// 目录/后缀：逐字节扫这些位置（会进包 + 会进公开仓库的源码）
 const _scanRoots = <String>[
   'lib', 'test', 'tool', 'scripts', '.github', 'assets',
   'android/mihomo-core', 'ios/PacketTunnel',
@@ -116,7 +101,6 @@ const _skipExts = <String>[
   '.ttf', '.otf', '.woff', '.woff2', '.zst',
 ];
 
-/// 会进安装包的路径（用于「对内标记」检查）
 const _shippedPrefixes = <String>[
   'lib/', 'assets/', 'android/', 'ios/', 'macos/', 'windows/',
 ];
@@ -136,13 +120,6 @@ bool _hostAllowed(String host) {
   return _allowedDomainSuffixes.any((s) => h == s || h.endsWith('.$s'));
 }
 
-/// 把 Windows 的反斜杠路径统一成 '/'。
-///
-/// 这道防线要在 Windows runner 上也有效（CI 的「校验 (Windows, 真实内核)」
-/// 作业）：不归一化时 `test\no_test_node_data_test.dart` 匹配不上排除名单里的
-/// `test/no_test_node_data_test.dart`，防线文件自身写的黑名单字面量会被自己
-/// 判成命中直接失败（实测踩过）；`_skipDirs` 的 `/build/` 同理匹配不上，
-/// 连构建产物都会被扫进来。所以所有路径比较前先归一化。
 String _posix(String p) => p.replaceAll(r'\', '/');
 
 void main() {
@@ -253,7 +230,6 @@ void main() {
   });
 }
 
-/// 单段文本的四项检查（原文与 base64 解出的内容共用同一套规则）
 void _checkText({
   required String text,
   required String where,
@@ -289,7 +265,6 @@ void _checkText({
   }
 }
 
-/// base64 / base64url 解一层；不像文本就返回 null（避免二进制噪声误报）
 String? _tryDecodeB64(String run) {
   try {
     final padded = run.padRight((run.length + 3) & ~3, '=');
@@ -308,7 +283,6 @@ String? _tryDecodeB64(String run) {
   }
 }
 
-/// 读出 pubspec.yaml 里 `flutter: assets:` 声明的资源（目录会展开）
 List<String> _declaredAssets(Directory root) {
   final pubspec = File('${root.path}/pubspec.yaml');
   if (!pubspec.existsSync()) return const [];

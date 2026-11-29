@@ -2,16 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moneyfly/core/proxy/mihomo_config.dart';
 import 'package:moneyfly/core/models/models.dart';
 
-/// 智能模式路由回归（客户实测 2026-10-18）：
-/// 「linkedin.com / tiktok.com / chatgpt.com / gemini.google.com 这类必须走代理的
-///  站点，在智能模式下打不开」。
-///
-/// 两个真实原因：
-///   ① 这些站点被国内 DNS 解析出污染 IP（常落在 CN 段）→ GEOIP,CN 命中 → DIRECT；
-///      或字节系 CDN 域名被 geolocation-cn 收录 → GEOSITE,cn 命中 → DIRECT。
-///   ② TUN 场景内核只拿到 IP，没有域名嗅探就无法按域名判路由。
-///
-/// 修法：内置「必须走代理」名单（规则置顶）+ 打开 sniffer。
 ProxyNode _node(String tag) => ProxyNode(
       tag: tag,
       type: 'ss',

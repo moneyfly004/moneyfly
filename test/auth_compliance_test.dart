@@ -20,7 +20,6 @@ import 'package:moneyfly/pages/auth/forgot_password_page.dart';
 import 'package:moneyfly/pages/auth/register_page.dart';
 import 'package:moneyfly/theme/app_theme.dart';
 
-/// 记录一次请求
 class Call {
   Call(this.method, this.path, this.body);
   final String method;
@@ -28,7 +27,6 @@ class Call {
   final Map<String, dynamic>? body;
 }
 
-/// 自建 stub adapter：捕获 method/path/body，返回标准信封（不联网）
 class StubAdapter implements HttpClientAdapter {
   StubAdapter(this.calls);
   final List<Call> calls;
@@ -72,7 +70,6 @@ Dio _stubDio(List<Call> calls) =>
     Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'))
       ..httpClientAdapter = StubAdapter(calls);
 
-/// 放大视口：长表单底部按钮一屏可见（避免 ensureVisible 与断言互相干扰）
 void _bigScreen(WidgetTester tester) {
   tester.view.physicalSize = const Size(500, 1600);
   tester.view.devicePixelRatio = 1.0;
@@ -90,9 +87,6 @@ Future<void> _tap(WidgetTester tester, Finder f) async {
   await tester.pump();
 }
 
-/// 点「同意条款」整行的左侧（勾选框位置）。
-/// 不能直接点文案：那是带手势识别器的《用户协议》链接，会去调 launchUrl
-/// （测试环境里通道调用永不返回）—— 这里只需命中外层的整行 GestureDetector。
 Future<void> _tapAgreeRow(WidgetTester tester) async {
   final row = find
       .ancestor(
@@ -105,7 +99,6 @@ Future<void> _tapAgreeRow(WidgetTester tester) async {
   await tester.pump();
 }
 
-/// 步骤圆圈里的文字（1 / 2 / ✓）
 String _stepNo(WidgetTester tester, String key) {
   final t = tester.widget<Text>(find
       .descendant(of: find.byKey(ValueKey(key)), matching: find.byType(Text))

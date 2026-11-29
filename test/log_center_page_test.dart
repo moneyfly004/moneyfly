@@ -35,7 +35,6 @@ Future<void> _pump(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 50));
 }
 
-/// 塞一行内核日志（页面在非 Android 平台订阅 [ProxyCoreCli.kernelLogStream]）
 Future<void> _feed(WidgetTester tester, String line) async {
   ProxyCoreCli.kernelLogStream.add(line);
   await tester.pump();

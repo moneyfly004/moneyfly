@@ -4,8 +4,6 @@ import 'dart:convert';
 
 import 'log_rotation.dart';
 
-/// Logging-only FIFO queue: newest records are dropped under pressure.
-/// Unlike SerialExecutor, log submissions do not retain a future per record.
 class BoundedLogQueue {
   BoundedLogQueue(
     this.writeBatch, {
@@ -34,7 +32,6 @@ class BoundedLogQueue {
     _start();
   }
 
-  /// FIFO control barrier; callers should await these (not use for log traffic).
   Future<T> run<T>(Future<T> Function() action) {
     final result = Completer<T>();
     _items.add(() async {

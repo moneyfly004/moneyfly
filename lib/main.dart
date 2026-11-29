@@ -37,7 +37,6 @@ import 'pages/profile/profile_page.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_controller.dart';
 
-/// 全局会话状态
 class SessionState extends ChangeNotifier {
   bool loggedIn = false;
 
@@ -60,7 +59,6 @@ class SessionState extends ChangeNotifier {
   }
 }
 
-/// 全局导航 key：会话失效/退出登录时清空路由栈，自动回到登录窗口
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
 
 void main() async {
@@ -122,10 +120,6 @@ void main() async {
   unawaited(_postLaunchInit(isDesktopRuntime));
 }
 
-/// 首帧之后的启动任务：每一个都独立兜底。
-/// 顺序保留了原有的语义（UA/设备信息要早于首个 API 请求；线路池要早于首个请求），
-/// 但它们不再挡在 runApp 前面 —— 旧实现把它们按 await 串在 runApp 之前，
-/// 任何一步抛异常或卡住都会导致「进程在、窗口不出现」。
 Future<void> _postLaunchInit(bool isDesktopRuntime) async {
   // UA + 设备信息必须在首个 API 请求前就绪（登录 UA 不再为裸版本号）
   try {
@@ -207,14 +201,8 @@ class _MoneyFlyAppState extends State<MoneyFlyApp> with WidgetsBindingObserver, 
       !Platform.environment.containsKey('FLUTTER_TEST') &&
       (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
 
-  /// 桌面：系统注销/关机的生命周期通道。
-  /// Windows runner 在 WM_QUERYENDSESSION/WM_ENDSESSION、macOS runner 在
-  /// applicationShouldTerminate 时通过它通知，给最后一次清理机会。
   static const _lifecycleChannel = MethodChannel('top.moneyfly/lifecycle');
 
-  /// 注销/关机前的最后清理：只做最必要的两件事，且带短超时 —— 系统不会等太久。
-  /// 用 `restore()`（本进程内 `_applied` 为 true，能精确还原用户原代理），
-  /// 与启动巡检的 `clearResidual()` 不同：后者是给「已经死掉的进程」兜底的。
   Future<void> _cleanupBeforeSystemExit() async {
     try {
       await SystemProxyManager.restore().timeout(const Duration(seconds: 2));
@@ -358,14 +346,10 @@ class _MoneyFlyAppState extends State<MoneyFlyApp> with WidgetsBindingObserver, 
     super.dispose();
   }
 
-  /// 防重复退出/关闭处理
   bool _quitting = false;
 
-  /// 窗口可见性自愈定时器（桌面端）：见 initState 里的说明
   Timer? _windowWatchdog;
 
-  /// 真正退出：先断开连接（停内核 + 恢复系统代理，避免残留内核占端口/
-  /// cache 锁导致下次启动失败），再关闭窗口并结束进程。
   Future<void> _quitApp() async {
     if (_quitting) return;
     _quitting = true;
@@ -572,7 +556,6 @@ class _MoneyFlyAppState extends State<MoneyFlyApp> with WidgetsBindingObserver, 
   }
 }
 
-/// 未登录 → 登录页；已登录 → 主壳
 class RootShell extends StatelessWidget {
   const RootShell({super.key});
 
@@ -583,13 +566,8 @@ class RootShell extends StatelessWidget {
   }
 }
 
-/// 全局主标签索引（供首页/我的等页面一键跳转「充值」tab）
 final ValueNotifier<int> mainTabIndex = ValueNotifier<int>(0);
 
-/// 主导航四个目的地（首页/节点/套餐/我的）——
-/// 宽屏 NavigationRail 与窄屏 BottomNavigationBar 共用同一份定义，
-/// 保证两套导航文案/图标一致；label 复用现有 AppStrings key
-/// （home / nodes_title / purchase_title / profile_title），无需新增文案。
 typedef _MainNavEntry = ({String labelKey, IconData icon, IconData activeIcon});
 
 const List<_MainNavEntry> _mainNavEntries = [
@@ -608,7 +586,6 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _index = 0;
-  /// 已访问过的 tab（懒构建 + 保活：切 tab 不重建、不动画闪烁）
   final Set<int> _visited = {0};
 
   static const _pageCount = 4;
@@ -649,8 +626,6 @@ class _MainShellState extends State<MainShell> {
     });
   }
 
-  /// 宽屏(≥840)切换为左侧 NavigationRail 的临界宽度；窗口默认尺寸不改，
-  /// 仅按当前布局宽度响应（窗口管理器只设了最小 380×620）。
   static const double _railBreakpoint = 840;
 
   @override
@@ -675,9 +650,6 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
-  /// 主内容区（IndexedStack 保活已访问页面；未访问的用占位避免登录瞬间并发
-  /// 拉取；TickerMode 停用非活动 Tab 的动画 ticker → 省电省 CPU）。
-  /// 宽/窄两种导航共用这一份内容，切到宽屏时由 Expanded 铺满 rail 右侧。
   Widget _buildTabBody() {
     return IndexedStack(
       index: _index,
@@ -693,7 +665,6 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
-  /// tab 图标：有新版时右上角挂红点角标
   Widget _tabIcon(IconData icon, double size, bool showDot) {
     final i = Icon(icon, size: size);
     if (!showDot) return i;
@@ -703,7 +674,6 @@ class _MainShellState extends State<MainShell> {
     ]);
   }
 
-  /// 窄屏底部导航（原有外观与文案保持不变；「我的」tab 有新版时显示红点）
   Widget _buildBottomNavigationBar() {
     return ValueListenableBuilder<bool>(
       valueListenable: UpdateService.hasUpdate,
@@ -733,8 +703,6 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
-  /// 宽屏左侧 NavigationRail：4 个 destination 与底部导航同源（图标/文案一致），
-  /// 配色沿用底部导航语义（选中 brandLight / 未选中 txt3）。
   Widget _buildNavigationRail() {
     return ValueListenableBuilder<bool>(
       valueListenable: UpdateService.hasUpdate,

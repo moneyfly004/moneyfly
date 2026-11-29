@@ -13,7 +13,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moneyfly/core/api/endpoints.dart';
 import 'package:moneyfly/core/services/login_lock.dart';
 
-/// 构造一个与真实响应等价的 DioException
 DioException _dio(int status, Object body, {Map<String, String>? headers}) {
   final opts = RequestOptions(path: Endpoints.login, method: 'POST');
   final resp = Response<dynamic>(
@@ -32,7 +31,6 @@ DioException _dio(int status, Object body, {Map<String, String>? headers}) {
   );
 }
 
-/// 构造 IMF-fixdate 字符串（`Retry-After` / `X-RateLimit-Reset` 用的就是这种）
 String _httpDate(DateTime utc) {
   const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -235,7 +233,6 @@ void main() {
   });
 }
 
-/// 模拟 ApiClient 的 ApiException（本测试不 import 接口层，避免循环依赖）
 class _FakeApiException implements Exception {
   _FakeApiException(this.message);
   final String message;

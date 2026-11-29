@@ -36,16 +36,13 @@ Map<String, dynamic> _subInfo() => {
       'status': 'active',
     };
 
-/// 订阅拉取故意慢一点：把「正在更新订阅」这个在途状态稳定撑开
 const _slow = Duration(milliseconds: 500);
 
-/// 可被解析的最小 Clash 订阅（一个 ss 节点），让加载流程能真正走完
 const _clashYaml = '''
 proxies:
   - {name: 测试节点, type: ss, server: 1.2.3.4, port: 8388, cipher: aes-128-gcm, password: pw}
 ''';
 
-/// 注册两个请求：账号信息（慢，用来撑开在途态）与订阅本体（快）
 void _mock(DioAdapter adapter) {
   adapter.onGet('/user/subscribe',
       (s) => s.reply(200, _env(_subInfo()), delay: _slow));

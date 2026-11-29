@@ -4,35 +4,13 @@ import 'dart:io';
 
 import '../services/app_log.dart';
 
-/// macOS 的 TUN 提权（一次性授权，之后免密）。
-///
-/// 背景：macOS 创建 utun 网卡 + 修改路由表必须 root。Windows 可以「以管理员
-/// 身份重启整个应用」，macOS 不行（整套 App 跑在 root 下会污染配置目录、
-/// 而且 `open` 提权后 HOME 变成 /var/root，配置直接分叉）。
-///
-/// 做法（借用安装时的管理员授权思路，但不需要 pkg 安装包）：
-///   1. 首次选择 TUN 时用 `osascript ... with administrator privileges` 弹一次
-///      系统密码框；
-///   2. 以 root 写 `/etc/sudoers.d/moneyfly-tun`：
-///        `用户 ALL=(root) NOPASSWD: …/MoneyFly.app/Contents/MacOS/mihomo`
-///      即「只允许这个用户、免密、以 root 运行这一个内核二进制」；
-///   3. 之后内核启动走 `sudo -n`，TUN 免密可用。
-///
-/// 安全边界：
-///  - 规则只覆盖**一个**绝对路径的内核文件（在 /Applications 下，普通用户改不了）；
-///  - 不用 setuid（我们的是 ad-hoc 签名，macOS 会拒绝 setuid 的非 Developer ID
-///    签名二进制），也不用把整个 App 跑成 root；
-///  - 内核更新（换路径/换名字）后旧规则失效 → 自动重新探测，需要时再授权一次。
 class MacTunHelper {
   MacTunHelper._();
 
-  /// 规则文件名（/etc/sudoers.d/ 下的独立文件，卸载/关闭时直接删掉即可）
   static const sudoersFile = '/etc/sudoers.d/moneyfly-tun';
 
-  /// 单测注入：绕过真实 sudo 探测（测试机可能真的授权过，结果不可控）
   static bool? debugGrantedOverride;
 
-  /// 是否已具备「免密以 root 运行该内核」的能力（bash/进程可用的探测）。
   static Future<bool> isGranted(String corePath) async {
     final override = debugGrantedOverride;
     if (override != null) return override;
@@ -50,9 +28,6 @@ class MacTunHelper {
     }
   }
 
-  /// 一次性授权：弹管理员密码框并写入 sudoers 规则。返回 true = 已具备权限。
-  ///
-  /// 失败（用户取消 / 密码错）返回 false，**不改动任何状态**，调用方保持原模式。
   static Future<bool> grant(String corePath) async {
     if (!Platform.isMacOS) return false;
     final user = await _currentUser();
@@ -96,7 +71,6 @@ rm -f "\$tmp"
     }
   }
 
-  /// 撤销授权（用户关闭 TUN 且想收回权限时用；当前只在显式调用时执行）
   static Future<bool> revoke() async {
     if (!Platform.isMacOS) return false;
     try {

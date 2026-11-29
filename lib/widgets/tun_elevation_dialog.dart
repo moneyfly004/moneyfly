@@ -10,26 +10,14 @@ import '../core/services/settings_store.dart';
 import '../l10n/app_strings.dart';
 import '../theme/app_theme.dart';
 
-/// 提权结果：调用方据此决定「重启应用」还是「授权成功后继续切 TUN」。
 enum TunElevationOutcome {
-  /// 用户取消 / 授权失败：保持当前模式，不做任何变更
   cancelled,
 
-  /// Windows：已安排以管理员身份重启（带 pendingTunConnect），调用方应 exit
   relaunching,
 
-  /// macOS：刚完成一次管理员授权（sudoers 免密规则），可继续切 TUN
   granted,
 }
 
-/// 「TUN 需要管理员权限」对话框（首页三态开关与设置页「强制 TUN」共用）。
-///
-/// 两个平台两条路：
-///  - **Windows**：UAC 重新以管理员启动（Clash Party 同款），重启后凭
-///    `pendingTunConnect` 自动续连；
-///  - **macOS**：整 App 提权会把 HOME 变成 /var/root、污染配置目录，所以改成
-///    「一次性授权内核」——写一条只针对该内核二进制的 sudoers 免密规则，
-///    之后内核以 root 启动、TUN 可用，App 本身仍是普通权限。
 Future<TunElevationOutcome> requestTunElevation(BuildContext context) async {
   if (Elevation.isElevated) return TunElevationOutcome.granted;
   if (Platform.isWindows) return _windowsFlow(context);
@@ -81,7 +69,6 @@ Future<TunElevationOutcome> _windowsFlow(BuildContext context) async {
   return TunElevationOutcome.relaunching;
 }
 
-/// macOS：一键授权（推荐）或复制命令自己以 root 启动。
 Future<TunElevationOutcome> _macFlow(BuildContext context) async {
   final corePath = await ProxyCoreCli.resolveKernelBinary();
   final manualCmd = 'sudo -E "${Platform.resolvedExecutable}"';

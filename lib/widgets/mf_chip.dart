@@ -2,20 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 
-/// MoneyFly 统一的小控件（筛选/分段/行内操作按钮）。
-///
-/// ## 为什么要有它
-/// UI 审计发现全项目 13 处小控件都是 `GestureDetector` + 只有 5~9px 垂直内边距的
-/// 小 `Container`：命中区普遍 20~36px（低于 40px 的可点下限），而且**没有任何
-/// 按压反馈**（没有 ink ripple）。它们里面包含「删除设备」「取消订单」「删除
-/// bypass 条目」「单节点测速」这类破坏性或状态性操作 —— 触屏笔记本和手机上误触
-/// 代价很高。
-///
-/// ## 约定
-/// - 视觉大小由 [dense] / 内边距决定，**可点区域恒 ≥40px 高**
-///   （用 [ConstrainedBox] 撑开，多余部分透明）；
-/// - 一律用 `InkWell`，有按压反馈；
-/// - 禁用态必须看得出来（[enabled] = false → card2 底 + txt3 字 + 无边框高亮）。
 class MFChip extends StatelessWidget {
   const MFChip({
     super.key,
@@ -30,30 +16,22 @@ class MFChip extends StatelessWidget {
     this.busy = false,
   });
 
-  /// 文案（已本地化）
   final String label;
 
-  /// 可选前置图标
   final IconData? icon;
 
-  /// 点击回调；为 null 或 [enabled] = false 时不可点
   final VoidCallback? onTap;
 
-  /// 选中态（品牌色高亮）
   final bool selected;
 
-  /// 是否可用（false 时明显置灰且不可点）
   final bool enabled;
 
-  /// 紧凑尺寸（视觉更小，命中区仍是 40px）
   final bool dense;
 
-  /// 自定义主色（默认品牌色）
   final Color? color;
 
   final String? tooltip;
 
-  /// 进行中（刷新/测速）：前置位置显示小转圈，配合 [enabled] = false 防连点
   final bool busy;
 
   @override
@@ -115,8 +93,6 @@ class MFChip extends StatelessWidget {
   }
 }
 
-/// 列表行里的文字操作按钮（取消订单 / 再次支付 / 删除设备 / 重试 等）。
-/// 与 [MFChip] 的区别：没有底色边框，像链接式按钮，但命中区同样 ≥40px。
 class MFActionButton extends StatelessWidget {
   const MFActionButton({
     super.key,
@@ -131,7 +107,6 @@ class MFActionButton extends StatelessWidget {
   final VoidCallback? onTap;
   final bool enabled;
 
-  /// true = 品牌渐变实心按钮；false = 文字按钮
   final bool filled;
   final Color? color;
 

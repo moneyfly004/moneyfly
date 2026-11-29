@@ -8,7 +8,6 @@ import '../../theme/app_theme.dart';
 import '../../widgets/mf_skeleton.dart';
 import '../../widgets/mf_empty.dart';
 
-/// 通知中心：列表 / 已读 / 全部已读 / 删除
 class NotificationsPage extends StatefulWidget {
   const NotificationsPage({super.key});
 
@@ -27,9 +26,6 @@ class _NotificationsPageState extends State<NotificationsPage> {
     _load();
   }
 
-  /// 拉取列表。[spinner] = true 时整页转圈（首屏 / 用户主动刷新）；
-  /// mutation 之后用 `spinner: false` 静默刷新：旧实现每次都把列表换成居中
-  /// CircularProgressIndicator → 改一条就整页闪白、滚动位置丢失、看着像卡死。
   Future<void> _load({bool spinner = true}) async {
     if (!mounted) return;
     setState(() {
@@ -97,7 +93,6 @@ class _NotificationsPageState extends State<NotificationsPage> {
     }
   }
 
-  /// 兼容后端两种时间格式：RFC3339(带T) 与 "YYYY-MM-DD HH:mm:ss"
   static String _formatTime(String raw) {
     if (raw.isEmpty) return '';
     if (raw.contains('T')) {
@@ -118,8 +113,6 @@ class _NotificationsPageState extends State<NotificationsPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  /// 错误态（失败 ≠ 没通知）：外层可滚动 + 错误文本限行，
-  /// 后端原始错误再长也不会在 380×620 的最小窗口里顶破布局。
   Widget _buildError() => LayoutBuilder(
         builder: (_, box) => SingleChildScrollView(
           child: ConstrainedBox(

@@ -2,9 +2,6 @@ import 'package:flutter/material.dart';
 
 import 'theme_controller.dart';
 
-/// 完整「外观模式」：一套完整配色（背景/卡片/文字/品牌/边框）。
-/// 每个模式自带明暗属性（isDark）：浅色模式用浅色卡片 + 深色文字，
-/// 深色模式用深色卡片 + 浅色文字 —— 6 套模式整套切换，而非只换品牌色。
 class MFTheme {
   const MFTheme({
     required this.isDark,
@@ -36,8 +33,6 @@ class MFTheme {
   final Color line2;
 }
 
-/// 6 套外观模式（key → 完整配色），颜色严格对应 design/theme_design.html：
-/// ①浅色 ②暖白 ③浅灰（浅色系） ④深灰 ⑤深蓝 ⑥纯黑（深色系）。
 const Map<String, MFTheme> _mfThemes = {
   'light': MFTheme(
       isDark: false,
@@ -83,12 +78,10 @@ const Map<String, MFTheme> _mfThemes = {
       line: Color(0xFF2A2D34), line2: Color(0xFF363A43)),
 };
 
-/// 全部外观模式 key（设置页遍历顺序）
 const List<String> mfThemeKeys = [
   'light', 'warm', 'gray', 'darkgray', 'darkblue', 'black',
 ];
 
-/// 外观模式 key → 展示名 i18n key
 const Map<String, String> mfThemeLabels = {
   'light': 'appearance_light',
   'warm': 'appearance_warm',
@@ -98,20 +91,14 @@ const Map<String, String> mfThemeLabels = {
   'black': 'appearance_black',
 };
 
-/// 取某外观模式（设置页色卡预览用）
 MFTheme mfThemeOf(String key) => _mfThemes[key] ?? _mfThemes['light']!;
 
-/// MoneyFly 设计令牌（与 design/theme_design.html 一致）
-/// 颜色为动态 getter：随 ThemeController.appearance 整套切换，
-/// 页面里 `MFColors.xxx` 的写法不用改，切外观模式自动生效。
 class MFColors {
   MFColors._();
 
-  /// 当前选中的外观模式（key → 完整配色）
   static MFTheme get _theme =>
       _mfThemes[ThemeController.instance.appearance] ?? _mfThemes['light']!;
 
-  /// 当前是否为深色外观模式（模式 ④⑤⑥ 为深色）
   static bool get isDark => _theme.isDark;
 
   // 品牌（随所选外观模式动态变化）
@@ -146,7 +133,6 @@ class MFColors {
   static const amber = Color(0xFFFFB020);
 }
 
-/// 数字字体（Chakra Petch 在桌面端可用；移动端回退 monospace）
 const kNumFont = 'Chakra Petch';
 
 // ── 输入框令牌（主题与 lib/widgets/mf_input.dart 共用一处）──────────────
@@ -269,8 +255,6 @@ ThemeData buildMoneyFlyTheme({Brightness brightness = Brightness.dark}) {
   );
 }
 
-/// 按请求的 brightness 取配色：选中外观的明暗与请求一致则用之，
-/// 否则回退到该明暗的默认外观（保证被展示主题自洽）。
 MFTheme _paletteFor(Brightness brightness) {
   final key = ThemeController.instance.appearance;
   final theme = _mfThemes[key] ?? _mfThemes['light']!;
@@ -280,7 +264,6 @@ MFTheme _paletteFor(Brightness brightness) {
       : _mfThemes['light']!;
 }
 
-/// 渐变主按钮
 class MFPrimaryButton extends StatelessWidget {
   const MFPrimaryButton({
     super.key,
@@ -342,8 +325,6 @@ class MFPrimaryButton extends StatelessWidget {
   }
 }
 
-/// 延迟色阶(全局唯一口径,列表/弹层/当前节点卡共用):
-/// 离线→红;在线未测→txt3; <100ms 绿; <300ms 琥珀; 其余 红。
 Color mfLatencyColor(int latencyMs, bool online) {
   if (!online) return MFColors.red;
   if (latencyMs < 0) return MFColors.txt3;
@@ -352,17 +333,11 @@ Color mfLatencyColor(int latencyMs, bool online) {
   return MFColors.red;
 }
 
-/// 日期显示（统一口径）：`2026-09-19`。
-/// 设备页/升级设备页/订单页各自手写过一遍，容易出现「2026/9/9」和「2026-09-09」
-/// 两种格式并存。
 String formatDateYmd(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-'
     '${d.month.toString().padLeft(2, '0')}-'
     '${d.day.toString().padLeft(2, '0')}';
 
-/// 金额显示：去掉无意义的尾零。
-/// 0.02 → "0.02"；200 → "200"；200.5 → "200.5"；0 → "0"。
-/// 修复「0.02 元套餐被 toStringAsFixed(0) 显示成 0 元」的问题。
 String formatPrice(double v) {
   var s = v.toStringAsFixed(2);
   if (s.contains('.')) {
@@ -372,7 +347,6 @@ String formatPrice(double v) {
   return s;
 }
 
-/// 新版提示红点（8px 圆形，用于 tab 图标角标 / 设置行提示）
 class RedDot extends StatelessWidget {
   const RedDot({super.key, this.size = 8});
   final double size;

@@ -16,7 +16,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneyfly/core/proxy/proxy_core_cli.dart';
 
-/// 进程是否存活
 Future<bool> _alive(int pid) async {
   final r = await Process.run('ps', ['-p', '$pid', '-o', 'pid=']);
   return (r.stdout as String).trim().isNotEmpty;
@@ -30,7 +29,6 @@ Future<void> _waitGone(int pid, {int ms = 2000}) async {
   }
 }
 
-/// 起一个「假 App + 假内核」进程组，返回 (appPid, kernelPid)
 Future<({int appPid, int kernelPid})> _spawnFakePair(Directory tmp) async {
   final script = File('${tmp.path}/fake_pair.sh');
   await script.writeAsString('''

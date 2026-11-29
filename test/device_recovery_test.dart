@@ -10,16 +10,7 @@ import 'package:moneyfly/core/services/account_service.dart';
 import 'package:moneyfly/core/services/subscription_cache.dart';
 import 'package:moneyfly/core/services/subscription_service.dart';
 
-/// 用户实测（账号 454487210 / henry11）暴露的两类"永久卡住"问题：
-///
-/// ① 后台把设备上限从 1 改成 500 后，客户端一直停在"升级/删除设备"、无法更新订阅；
-/// ② 能访问 API 域名，但**拉节点的订阅域名在其网络不可达** → 客户端此前会静默
-///    回退到磁盘缓存里的旧内容（正好是早先 limit=0 时下发的「设备数量超限」拒绝
-///    载荷）→ 永久显示超限/无法拉取，而服务端根本收不到任何拉取请求。
-///
-/// 这三条用例把恢复链路钉住。
 
-/// 面板在"超限被拒"时下发的 4 个消息节点（与 generateErrorNodes 同形）
 const _rejectionPayload = '''
 proxies:
   - {name: "官网提示", server: baidu.com, port: 1234, type: ss, password: info, cipher: aes-128-gcm}
@@ -40,7 +31,6 @@ ResponseBody _jsonBody(Object body) => ResponseBody.fromString(
     jsonEncode(body), 200,
     headers: {Headers.contentTypeHeader: [Headers.jsonContentType]});
 
-/// 可切换状态的假后端：先模拟"上限 1 被拒"，改上限后再模拟"上限 500 正常"
 class _FakeBackend implements HttpClientAdapter {
   _FakeBackend(
       {required this.limit, required this.current, required this.subscribeBody});
@@ -78,7 +68,6 @@ class _FakeBackend implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-/// 账号接口正常，但**订阅地址**全部不可达的假后端（客户 henry11 的真实情形）
 class _SubscribeUrlUnreachableBackend implements HttpClientAdapter {
   @override
   Future<ResponseBody> fetch(RequestOptions options,

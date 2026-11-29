@@ -29,10 +29,8 @@ import 'geo_update_page.dart';
 import 'kernel_page.dart';
 import 'log_center_page.dart';
 
-/// 主 DNS 列表默认值（阿里 223.5.5.5 + 腾讯 119.29.29.29，国内可达）
 const _defaultDnsServers = ['223.5.5.5', '119.29.29.29'];
 
-/// 设置页（设计稿 09）：完整清单 + 持久化
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
@@ -44,9 +42,6 @@ class _SettingsPageState extends State<SettingsPage> {
   Map<String, dynamic> _s = {};
   bool _loaded = false;
 
-  /// 设置项搜索关键词（小写，空 = 不过滤）。
-  /// 用户反馈「设置里面东西很乱、同类功能不集中」——除了按用户意图重新分组，
-  /// 再加一个搜索框：知道名字就能一步定位，不用逐组翻。
   String _query = '';
   final TextEditingController _searchCtrl = TextEditingController();
 
@@ -143,7 +138,6 @@ class _SettingsPageState extends State<SettingsPage> {
   // 每个分组 = 组标题 + 组内条目；条目顺序按「用户先用到的排前面」。
   // 所有条目都通过 _item() 登记搜索关键词（中英文案 + i18n key 都参与匹配）。
 
-  /// ① 连接与内核：连什么模式、怎么自动连/常驻、内核与网卡、端口
   List<Widget> _groupConnect() => _group('group_connect', [
         _item(['settings_default_mode'], _row(icon: '🎯', title: AppStrings.t('settings_default_mode'),
             trailing: _seg2(
@@ -213,7 +207,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 MaterialPageRoute(builder: (_) => const GeoUpdatePage())))),
       ]);
 
-  /// ② 测速：测速开关、间隔、方式、探测地址 —— 全部集中在同一组
   List<Widget> _groupSpeedTest() => _group('group_speedtest', [
         _item(['settings_auto_test'], _row(icon: '⚡', title: AppStrings.t('settings_auto_test'), desc: AppStrings.t('settings_auto_test_desc'),
             trailing: _switch(_s['autoTest'] == true, (v) => _set('autoTest', v)))),
@@ -233,7 +226,6 @@ class _SettingsPageState extends State<SettingsPage> {
             onTap: _pickTestUrl)),
       ]);
 
-  /// ③ DNS 与分流：DNS 解析、直连名单、按应用分流、证书校验
   List<Widget> _groupDnsSplit() => _group('group_dns_split', [
         // 主 DNS 列表（逗号分隔文本编辑；旧 'dns' 单值键保留兼容，主列表优先）
         _item(['settings_dns'], _row(icon: '🌐', title: AppStrings.t('settings_dns'),
@@ -288,7 +280,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 (v) => _set('udpSkipCertVerify', v)))),
       ]);
 
-  /// ④ 订阅与更新：订阅身份/域名、软件更新
   List<Widget> _groupSubscription() => _group('group_subscription_update', [
         _item(['settings_subscribe_ua'], _row(icon: '🪪', title: AppStrings.t('settings_subscribe_ua'),
             desc: AppStrings.t('settings_subscribe_ua_desc'),
@@ -308,7 +299,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   (v) => _set('autoDownloadUpdatePkg', v)))),
       ]);
 
-  /// ⑤ 账号与安全：登录态相关动作（改密、设备、本地数据）
   List<Widget> _groupAccount() => _group('group_account', [
         _item(['settings_change_pwd'], _row(icon: '🔑', title: AppStrings.t('settings_change_pwd'), desc: AppStrings.t('cur_pwd'), onTap: () => Navigator.of(context).push(
             MaterialPageRoute(builder: (_) => const ChangePasswordPage())))),
@@ -323,14 +313,12 @@ class _SettingsPageState extends State<SettingsPage> {
             onTap: _clearLocalData)),
       ]);
 
-  /// ⑥ 通知与提醒：本地通知总开关（到期提醒 / 连接异常）
   List<Widget> _groupNotify() => _group('group_notify', [
         _item(['settings_notify'], _row(icon: '🔔', title: AppStrings.t('settings_notify'),
             desc: AppStrings.t('settings_notify_desc'),
             trailing: _switch(_s['notify'] != false, (v) => _set('notify', v)))),
       ]);
 
-  /// ⑦ 外观与语言：主题、语言
   List<Widget> _groupAppearance() => _group('group_appearance', [
         _item(['settings_theme', 'appearance'], _appearanceRow()),
         _item(['settings_language'], _row(icon: '🌏', title: AppStrings.t('settings_language'),
@@ -338,7 +326,6 @@ class _SettingsPageState extends State<SettingsPage> {
             onTap: _pickLanguage)),
       ]);
 
-  /// ⑧ 诊断与关于：日志、许可、版本
   List<Widget> _groupAbout() => _group('group_about', [
         _item(['log_center_title'], _row(icon: '📋', title: AppStrings.t('log_center_title'),
             desc: AppStrings.t('log_center_desc'),
@@ -360,7 +347,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 ))),
       ]);
 
-  /// 设置项搜索框（空 = 正常浏览全部设置）
   Widget _searchField() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(0, 8, 0, 2),
@@ -396,10 +382,8 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  /// 一个设置条目 + 它的搜索关键词（中英文案与 i18n key 都参与匹配）
   _SettingItem _item(List<String> keys, Widget child) => _SettingItem(keys, child);
 
-  /// 渲染一个分组：标题 + 组内条目；搜索时只渲染命中的条目，整组无命中则整组隐藏。
   List<Widget> _group(String titleKey, List<_SettingItem> items) {
     final q = _query.trim().toLowerCase();
     final shown = q.isEmpty ? items : items.where((it) => it.matches(q)).toList();
@@ -418,9 +402,6 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  /// 统一行组件。原实现是 `Container(height: 52)` + 「标题/描述」和「值(≤150px)」
-  /// 挤同一行 —— 380 宽（最小窗口）下描述只剩 ~94px，中英文描述都会被裁掉并抛
-  /// RenderFlex overflow（实测 37 次）。现在委托给 MFRow：最小高度 + 描述独占一行。
   Widget _row({
     required String icon,
     required String title,
@@ -447,7 +428,6 @@ class _SettingsPageState extends State<SettingsPage> {
     return Transform.scale(scale: .82, child: Switch(value: value, onChanged: onChanged));
   }
 
-  /// 外观选择：6 套完整外观模式（背景 + 卡片 + 品牌整套切换），点击即切（立即生效 + 持久化）
   Widget _appearanceRow() {
     final current = ThemeController.instance.appearance;
     return Container(
@@ -551,15 +531,6 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  /// 两段式开关（智能/全局 等）。
-  ///
-  /// 标签必须能压缩：它作为「行尾控件」时拿到的宽度可能很窄（英文标签 + 380 宽
-  /// 最小窗口），旧实现两个 Text 都没有 maxLines/省略号，实测整行溢出 19px 并把
-  /// 标题挤成 0 宽（标题完全看不见）。现在每个标签 Flexible + 单行省略。
-  ///
-  /// 可点区域用 InkWell（审计 P2）：旧实现是 GestureDetector + Container，按下去
-  /// 没有任何反馈。渐变底必须画在 `Ink` 上（不是 Container）—— Material 的墨水层
-  /// 在子 widget **下面**，用不透明 Container 会把水波纹整个盖住。
   Widget _seg2({required String left, required String right, required bool selectedLeft,
       required VoidCallback onLeft, required VoidCallback onRight}) {
     Widget seg(String label, bool selected, VoidCallback onTap) {
@@ -610,17 +581,14 @@ class _SettingsPageState extends State<SettingsPage> {
     };
   }
 
-  /// 后台测速间隔的展示文案（同时用作选择器「当前值」判定，两者必须同源）
   String _testIntervalValue() =>
       '${_s['testIntervalMin'] ?? 30} ${AppStrings.t('settings_minutes')}';
 
-  /// TUN 堆栈展示文案（同上，行内展示与选择器勾选同源）
   String _tunStackValue() =>
       (_s['tunStack']?.toString() ?? 'gvisor') == 'mixed'
           ? AppStrings.t('tun_stack_mixed')
           : AppStrings.t('tun_stack_gvisor');
 
-  /// DNS 模式展示文案（同上）
   String _dnsModeValue() {
     return switch (_s['dnsMode']?.toString()) {
       'fake-ip' => AppStrings.t('dns_mode_fakeip'),
@@ -629,7 +597,6 @@ class _SettingsPageState extends State<SettingsPage> {
     };
   }
 
-  /// TUN 模式展示文案（同上）
   String _tunModeValue() {
     return switch (_s['tunMode']?.toString()) {
       'off' => AppStrings.t('tun_off'),
@@ -647,13 +614,6 @@ class _SettingsPageState extends State<SettingsPage> {
     return null;
   }
 
-  /// 校验型文本对话框：**校验在对话框内部执行**。
-  ///
-  /// 旧实现（审计 P1）四个对话框是同一个坏模式：`Navigator.pop(ctx, ctrl.text)`
-  /// **先关闭**，关闭之后才校验，失败只能 `_toast` 闪 4 秒 snackbar —— 用户（尤其是
-  /// 一次性粘贴一整串 DNS 的）输入全被丢掉，必须重新打开对话框、重新输入。
-  /// 现在 [validate] 返回非 null（错误文案）时：对话框**不关**、错误常驻在输入框
-  /// 下方（InputDecoration.errorText）、已输入内容原样保留，用户可以就地改。
   Future<String?> _askText({
     required String title,
     required String initial,
@@ -711,7 +671,6 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  /// 端口输入弹窗通用件：返回合法端口；[forbidden] 返回与之冲突的值时应拒绝
   Future<int?> _askPort(String title, String hint, int cur, String invalidMsg,
       int? forbidden, {String? helper}) async {
     final v = await _askText(
@@ -735,7 +694,6 @@ class _SettingsPageState extends State<SettingsPage> {
     return int.tryParse(v.trim());
   }
 
-  /// 保存端口类设置：已连接 → 自动断开并用新值重连（内核重启后才生效）
   Future<void> _applyPortChange(String key, int value) async {
     await _set(key, value);
     final conn = ConnectionController.instance;
@@ -750,7 +708,6 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  /// 本地代理端口（默认 2080），不能与 Clash API 端口相同
   Future<void> _pickLocalPort() async {
     final cur = (_s['localPort'] as num?)?.toInt() ?? 2080;
     final clash = (_s['clashApiPort'] as num?)?.toInt() ?? 9090;
@@ -760,7 +717,6 @@ class _SettingsPageState extends State<SettingsPage> {
     await _applyPortChange('localPort', p);
   }
 
-  /// Clash API 管理端口（默认 9090），不能与本地代理端口相同
   Future<void> _pickClashApiPort() async {
     final cur = (_s['clashApiPort'] as num?)?.toInt() ?? 9090;
     final local = (_s['localPort'] as num?)?.toInt() ?? 2080;
@@ -771,22 +727,13 @@ class _SettingsPageState extends State<SettingsPage> {
     await _applyPortChange('clashApiPort', p);
   }
 
-  /// 当前测速方式（缺 key / 值损坏都回落默认 TCP 测速，与 parseSpeedTestMode 一致）。
   SpeedTestMode get _speedMode =>
       parseSpeedTestMode(_s['speedTestMode']);
 
-  /// 设置行右侧显示的当前方式（短文案，窄窗口不挤爆 MFRow 的值区）
   String _speedModeLabel() => _speedMode == SpeedTestMode.tcp
       ? AppStrings.t('speed_mode_tcp')
       : AppStrings.t('speed_mode_kernel');
 
-  /// 切换测速方式。
-  ///
-  /// 选项文案带上「真实连接 / 仅端口连通」的取舍说明（放在选项里而不是
-  /// 只放描述行）：用户点开选择器时正是要做决定的那一刻。
-  /// **默认项排在第一行**（当前默认是内核测速）：不选也是在用的那个，先看到它。
-  /// 落盘后 `_set` → `ConnectionController.applySettings` 会检测到方式变化并
-  /// **清空列表里另一种方式测出的延迟**，两种口径的数字绝不会混着显示。
   Future<void> _pickSpeedMode() async {
     final kernelLabel = AppStrings.t('speed_mode_kernel');
     final tcpLabel = AppStrings.t('speed_mode_tcp');
@@ -812,7 +759,6 @@ class _SettingsPageState extends State<SettingsPage> {
     }, current: current);
   }
 
-  /// 测速地址（默认谷歌 204；网络环境特殊时可改）
   Future<void> _pickTestUrl() async {
     final cur = _s['testUrl']?.toString() ?? ConnectionController.defaultTestUrl;
     final v = await _askText(
@@ -833,8 +779,6 @@ class _SettingsPageState extends State<SettingsPage> {
     await _set('testUrl', v.trim());
   }
 
-  /// 订阅自定义 User-Agent：部分机场按 UA 返回不同客户端格式，留一个自救入口。
-  /// 留空 = 使用默认 `MoneyFly/<版本>`。
   Future<void> _pickSubscribeUa() async {
     final cur = _s['subscribeUserAgent']?.toString() ?? '';
     final ctrl = TextEditingController(text: cur);
@@ -870,15 +814,12 @@ class _SettingsPageState extends State<SettingsPage> {
     await _set('subscribeUserAgent', v); // 空串 = 回默认 UA
   }
 
-  /// 测速地址行展示：取 host，避免超长 URL 挤爆行
   String _testUrlHost() {
     final u = _s['testUrl']?.toString() ?? ConnectionController.defaultTestUrl;
     final host = Uri.tryParse(u)?.host;
     return (host != null && host.isNotEmpty) ? host : u;
   }
 
-  /// 服务器线路行展示：当前**实际生效**域名（兜底/自定义时加标记）。
-  /// 用户选的那条与实际不一致时，说明文案由 [_serverLineDesc] 如实给出。
   String _serverLineLabel() {
     final pool = ServerPool.instance;
     if (pool.fellBackFromPin) return '${pool.activeHost} · 兜底';
@@ -886,7 +827,6 @@ class _SettingsPageState extends State<SettingsPage> {
     return pool.activeHost;
   }
 
-  /// ① 线路说明：默认是原说明；当"用户选的线路"没在用时，如实说明并给出口
   String _serverLineDesc() {
     final pool = ServerPool.instance;
     if (pool.fellBackFromPin) {
@@ -898,10 +838,6 @@ class _SettingsPageState extends State<SettingsPage> {
     return AppStrings.t('settings_server_line_desc');
   }
 
-  /// 服务器线路选择：自动（主域名优先）／池内其它线路／自定义域名。
-  ///
-  /// 存在的意义：某些地区官网域名被墙，用户"登录不进去、更新不了订阅"。
-  /// 这里让用户能看到当前走哪个域名，并手动切到能用的那个（自动切换见 ServerPool）。
   Future<void> _pickServerLine() async {
     final pool = ServerPool.instance;
     await pool.ensureLoaded();
@@ -1009,10 +945,6 @@ class _SettingsPageState extends State<SettingsPage> {
     await _refreshAfterLineSwitch();
   }
 
-  /// 换线路后的强制刷新（账号 + 订阅 + 应用到连接器）。
-  ///
-  /// 复用与「重新绑定本机」相同的刷新链路：先刷账号（拿到最新的 subscribe_url /
-  /// 设备状态），再拉订阅节点，最后喂给连接器（已连接时不会打断当前线路）。
   Future<void> _refreshAfterLineSwitch() async {
     // ⑥ 换线路后重排「域名快慢」：实测结果只在启动时测过一次，换线路/换网络后
     //    结论可能已经变了。探测很轻（约 1KB 的小接口），失败不影响主流程。
@@ -1037,7 +969,6 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  /// 生效的主 DNS 列表：dnsNameservers（新，主列表）> dns（旧单值兼容）> 默认
   List<String> _dnsList() {
     final stored = _s['dnsNameservers'];
     if (stored is List && stored.isNotEmpty) {
@@ -1048,7 +979,6 @@ class _SettingsPageState extends State<SettingsPage> {
     return List<String>.from(_defaultDnsServers);
   }
 
-  /// fake-ip 过滤追加域名列表（SettingsStore['fakeIpFilterExtra']）
   List<String> _fakeIpExtra() {
     final l = _s['fakeIpFilterExtra'];
     return l is List
@@ -1056,7 +986,6 @@ class _SettingsPageState extends State<SettingsPage> {
         : const <String>[];
   }
 
-  /// 逗号（半/全角）、换行分隔的 DNS 文本 → 去空白、去重、保序的列表
   static List<String> _splitServerText(String v) {
     final seen = <String>{};
     final out = <String>[];
@@ -1080,7 +1009,6 @@ class _SettingsPageState extends State<SettingsPage> {
     return true;
   }
 
-  /// 主机名（单/多标签，可带结尾点；DNS 域名/DoH host 都走这里）
   bool _isHostname(String s) {
     if (s.isEmpty || s.length > 253 || s.contains('..')) return false;
     return RegExp(
@@ -1088,7 +1016,6 @@ class _SettingsPageState extends State<SettingsPage> {
         .hasMatch(s);
   }
 
-  /// 单个 DNS 服务器是否合法：IPv4 / IPv6 / 域名 / DoH·DoT 带协议 URL
   bool _isValidDnsServer(String s) {
     final t = s.trim();
     if (t.isEmpty) return false;
@@ -1109,7 +1036,6 @@ class _SettingsPageState extends State<SettingsPage> {
     return _isIpv4(t) || _isHostname(t);
   }
 
-  /// 主 DNS 列表编辑（逗号/换行分隔文本），合法才保存
   Future<void> _pickDnsList() async {
     final v = await _askText(
       title: AppStrings.t('settings_dns'),
@@ -1133,7 +1059,6 @@ class _SettingsPageState extends State<SettingsPage> {
     await _set('dnsNameservers', _splitServerText(v));
   }
 
-  /// 规范化 fake-ip 过滤条目：小写，可选 `*.` 前缀，须为合法域名
   String? _normalizeFakeIpPattern(String raw) {
     var p = raw.trim().toLowerCase();
     var wildcard = false;
@@ -1146,14 +1071,11 @@ class _SettingsPageState extends State<SettingsPage> {
     return wildcard ? '*.$p' : p;
   }
 
-  /// fake-ip 过滤追加域名编辑（每行一个；域名保留真实解析）
-  /// 用户追加的「必须走代理」域名（内置默认名单在生成器里，这里只存追加项）
   List<String> _forceProxyExtra() {
     final l = _s['forceProxyDomains'];
     return l is List ? List<String>.from(l.whereType<String>()) : const <String>[];
   }
 
-  /// 编辑「必须走代理」域名：一行一个，写入 forceProxyDomains（保存后重连生效）
   Future<void> _pickForceProxyDomains() async {
     final v = await _askText(
       title: AppStrings.t('settings_force_proxy'),
@@ -1327,7 +1249,6 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  /// 语言切换：简体中文 / English（立即生效）
   Future<void> _pickLanguage() async {
     final v = await showDialog<String>(
       context: context,
@@ -1365,10 +1286,6 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
 
-  /// 清除本地数据（订阅配置缓存 / 节点 / 运行日志）：
-  /// 断开连接 → 清内存与磁盘订阅缓存 → 清日志。保留登录状态，
-  /// 下次进入节点页会重新拉取最新订阅（配合到期/禁用后强制刷新，
-  /// 避免旧配置残留；卸载前清空也用它）。
   Future<void> _clearLocalData() async {
     final ok = await showDialog<bool>(
       context: context,
@@ -1410,7 +1327,6 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  /// 软件升级：读后端软件库 → 比对版本 → 弹更新对话框
   String _closeActionLabel() {
     return switch (_s['closeAction']?.toString()) {
       'hide' => AppStrings.t('close_action_hide'),
@@ -1431,8 +1347,6 @@ class _SettingsPageState extends State<SettingsPage> {
     }, current: _closeActionLabel());
   }
 
-  /// 单选列表弹窗。 [current] 传当前值 → 该行右侧显示勾选（审计 P2：本文件的
-  /// 选择器都不标当前值，而节点页 / 内核页都有，用户看不出现在选的是哪个）。
   Future<void> _picker(List<String> options, ValueChanged<String> onSelected,
       {String? current}) async {
     final v = await showDialog<String>(
@@ -1473,11 +1387,6 @@ void _toast(String msg) {
   }
 }
 
-/// 设置页的一个条目 + 它的搜索关键词。
-///
-/// 设置项搜索（本页顶部搜索框）用：关键词既匹配 i18n key（英文/拼音友好，
-/// 如 `tun`、`speed_mode`），也匹配当前语言下的真实文案（`测速`、`Speed`）——
-/// 用户不需要知道 key 叫什么，按界面上看到的字搜就行。
 class _SettingItem {
   const _SettingItem(this.keys, this.child);
 
@@ -1493,8 +1402,5 @@ class _SettingItem {
   }
 }
 
-/// 对话框输入框装饰：错误常驻在输入框下方（审计 P1：旧实现先 pop 再校验，
-/// 错误只能靠 4 秒 snackbar 闪一下、输入还被丢掉）。
-/// 现在 [mfInput] 自己就支持 `errorText`（含错误边框），不再需要就地补一份。
 InputDecoration _mfInputErr({String? hint, String? helper, String? error}) =>
     mfInput(hint: hint, helper: helper, errorText: error);

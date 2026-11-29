@@ -8,10 +8,6 @@ import 'settings_store.dart';
 import '../utils/bounded_log_queue.dart';
 import '../utils/log_rotation.dart';
 
-/// 本地崩溃日志：设置「崩溃日志上报」开启时，
-/// 未捕获异常（Flutter 构建错误 + 平台异步错误）写入
-/// 文档目录/crash_logs/crash-<时间>.log，便于用户反馈时附上排查。
-/// （云端 Sentry 上报属后续版本，见设置页说明）
 class CrashLogger {
   CrashLogger._();
 
@@ -41,7 +37,6 @@ class CrashLogger {
     };
   }
 
-  /// 设置页开关联动
   static void setEnabled(bool v) => _enabled = v;
 
   static const _maxCrashFiles = 20;
@@ -84,7 +79,6 @@ class CrashLogger {
   @visibleForTesting
   static int get pendingBytesForTest => _queue.pendingBytes;
 
-  /// 仅保留最近 [_maxCrashFiles] 个崩溃文件（文件名毫秒时间戳，字典序即时间序）
   static Future<void> _pruneOld(Directory dir) async {
     try {
       final files =

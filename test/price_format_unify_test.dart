@@ -41,20 +41,11 @@ Dio _dio(void Function(DioAdapter a) routes) {
   return dio;
 }
 
-/// 换 mock：必须先重置 ApiClient 单例（它缓存了构造时的 dio）
 void _useDio(void Function(DioAdapter a) routes) {
   ApiClient.resetInstance();
   ApiClient.debugDio = _dio(routes);
 }
 
-/// 在真实异步区构建页面并等 mock 请求返回
-/// 构建页面并等待异步数据落地。
-///
-/// 旧实现固定 `delayed(120ms)` 就断言 —— CI 上（尤其 macOS 真实内核那个 job）
-/// 机器负载高时接口回调偶尔超过 120ms，页面还停在骨架态，断言就报
-/// "Found 0 widgets with text containing ¥200"，属于时序型 flaky
-/// （v2.2.28 构建时真实踩到一次，导致发布作业被跳过）。
-/// 现在改成"最多等 3 秒，出现 [until] 就返回"，既稳又快。
 Future<void> _pumpPage(WidgetTester tester, Widget page,
     {Finder? until, Duration timeout = const Duration(seconds: 3)}) async {
   await tester.runAsync(() async {

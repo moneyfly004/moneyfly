@@ -8,20 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moneyfly/core/proxy/mihomo_config.dart';
 import 'package:moneyfly/core/services/subscription_service.dart';
 
-/// 订阅解析回归测试。
-///
-/// 这一组用例来自一次真实故障：用户反馈「订阅里的节点一个都测不了速」，
-/// 排查发现整份订阅被解析成 **0 个节点**，且没有任何报错。三个独立缺陷：
-///
-/// 1. Dart 的 `base64.normalize` 遇到任何非 base64 字符（含换行/空格）
-///    **直接抛 FormatException**（它只做 URL-safe 字母表归一化，不剥离空白），
-///    而机场订阅响应体几乎都在末尾带 `\n`、长串还会按 76 字符折行 ——
-///    异常被 `catch (_) {}` 吞掉后，代码拿 base64 原文逐行当链接解析，
-///    全部落空 → 0 节点。
-/// 2. `hy2://` 是 hysteria2 的通用简写，旧实现只认 `hysteria2://`，
-///    整份订阅里的 hy2 节点被静默丢弃。
-/// 3. 复用 hysteria2 解析器时按 `'hysteria2://'.length`(12) 切前缀去切
-///    `hy2://` 的链接(6)，多切 6 个字符 → UUID 密码被截断，节点永远连不上。
 void main() {
   // 节点字段一律用文档占位值（RFC 5737 198.51.100.0/24 + 假 UUID + 随机公钥）。
   // 这里曾是**真实机场订阅**的原文，公开仓库等于泄露凭据；

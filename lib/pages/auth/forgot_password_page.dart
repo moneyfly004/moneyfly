@@ -10,10 +10,6 @@ import '../../core/services/password_policy.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/password_rules.dart';
 
-/// 找回密码（设计稿 08）：邮箱验证码两步重置。
-/// 校验反馈三层：新密码下方实时规则清单（输入即打勾）+ 按钮上方常驻
-/// 红字错误（不随 SnackBar 消失，键盘挡不住）+ 底部 SnackBar —— 修复
-/// 「密码不达标时点重置像没反应」的反馈缺失。
 class ForgotPasswordPage extends StatefulWidget {
   const ForgotPasswordPage({super.key});
 
@@ -34,8 +30,6 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   Timer? _timer;
   bool _loading = false;
 
-  /// 最近一次点「重置密码」的校验错误：常驻按钮上方（红字），
-  /// 用户修改任意输入后清除
   String? _formError;
 
   @override
@@ -87,7 +81,6 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     }
   }
 
-  /// 校验失败统一出口：红字常驻按钮上方 + SnackBar 双通道提示
   void _fail(String msg) {
     setState(() => _formError = msg);
     _toast(msg);
@@ -283,7 +276,6 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   }
 }
 
-/// 步骤条单元格：三态 —— 已完成（绿✓）/ 当前步骤（品牌色高亮）/ 未开始（置灰）。
 class _Step extends StatelessWidget {
   const _Step({
     super.key,

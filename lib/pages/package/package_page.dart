@@ -14,8 +14,6 @@ import '../../widgets/mf_empty.dart';
 import '../../widgets/subscribe_issue.dart';
 import '../payment/payment_dialog.dart';
 
-/// 购买套餐：上下列表模式（每行 = 名称/说明/价格/购买）＋ 支付方式。
-/// 真实链路：选套餐 → 下单 → 发起支付 → 二维码轮询 → paid 后刷新订阅
 class PackagePage extends StatefulWidget {
   const PackagePage({super.key});
 
@@ -38,7 +36,6 @@ class _PackagePageState extends State<PackagePage> {
     _initLoad();
   }
 
-  /// 冷启动：先展示磁盘缓存（不再整页转圈），再后台静默刷新；无缓存才走网络 loading。
   Future<void> _initLoad() async {
     final cached = await PaymentService.instance.loadCatalog();
     if (!mounted) return;
@@ -99,7 +96,6 @@ class _PackagePageState extends State<PackagePage> {
   double get _amount =>
       _selectedPlan == null ? 0.0 : _plans[_selectedPlan!].price;
 
-  /// 下单 → 支付 → 二维码 → 轮询 → 开通
   Future<void> _pay() async {
     final plan = _selectedPlan == null ? null : _plans[_selectedPlan!];
     final method = _selectedMethod == null ? null : _methods[_selectedMethod!];
@@ -208,7 +204,6 @@ class _PackagePageState extends State<PackagePage> {
     return parts.join(' · ');
   }
 
-  /// 首次无缓存加载的占位骨架：静态灰块镜像真实布局（不做 shimmer 动画，低端机不掉帧）。
   Widget _buildSkeleton() {
     Widget block(double w, double h, {double r = 8}) => Container(
           width: w,
@@ -271,13 +266,6 @@ class _PackagePageState extends State<PackagePage> {
     );
   }
 
-  /// 错误态 / 空态的固定高度盒子：**可滚动**。
-  ///
-  /// MFEmpty 的主文案在错误态直接是服务端原文（[ApiClient.errorMsg] 对
-  /// 「响应体是字符串」会原样返回，例如网关吐的整页 HTML），长度不可控；
-  /// 固定 320 高 + 不可滚动的居中 Column 在最小窗口（380×620）下会抛
-  /// RenderFlex overflow（实测长正文溢出 1000+ px，文字被整段裁掉）。
-  /// 内容不超过 320 时仍然居中原样显示，超了就能滚出来。
   Widget _emptyBox(Widget child) => SizedBox(
         height: 320,
         child: SingleChildScrollView(
@@ -363,7 +351,6 @@ class _PackagePageState extends State<PackagePage> {
     );
   }
 
-  /// 上下列表：整行可点选中，含名称/说明/价格/购买按钮
   Widget _buildPlanRow(int index, Plan p) {
     final selected = _selectedPlan == index;
     return GestureDetector(

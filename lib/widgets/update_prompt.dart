@@ -15,39 +15,21 @@ import '../core/services/update_service.dart';
 import '../l10n/app_strings.dart';
 import '../theme/app_theme.dart';
 
-/// 新版本提示 + 「点击即更新」入口。
-///
-/// 三条路径（对齐 mclash 的更新体验）：
-///   1. **后台预下载**：开启「自动下载更新包」时，检测到新版本就在后台把
-///      **与本机平台/架构匹配**的包下好（带 sha256 校验），不打扰用户；
-///   2. **提示**：进主界面后发现有新版本就弹一次，同一个版本只弹一次；
-///      点「稍后」记住该版本，之后不再重复打扰；
-///   3. **一键更新**：点「立即更新」→ 已下好直接装；没下好则显示下载进度并等待
-///      （最多 3 分钟），装之前**先断开连接**，再调起系统安装器并退出自己。
 abstract final class UpdatePrompt {
   UpdatePrompt._();
 
-  /// 正在弹窗/检查/安装时为 true：避免后台下载完成触发的复查与用户操作打架，
-  /// 出现「操作过程中又弹一次」。
   static bool _busy = false;
 
-  /// 本次运行已提示过的版本（同一个版本一次运行只提示一次）
   static final Set<String> _promptedThisRun = {};
 
-  /// 等待后台下载完成的上限
   @visibleForTesting
   static Duration debugWaitInstallerLimit = const Duration(minutes: 3);
 
-  /// 手动检查更新的超时（超时按失败处理，别让用户对着转圈干等）
   static const Duration kManualCheckTimeout = Duration(seconds: 20);
 
-  /// 测试缝：替换「退出进程」（真实路径是 exit(0)，会让测试进程直接消失）
   @visibleForTesting
   static void Function(int code)? debugExitOverride;
 
-  /// 测试缝：替换「打开下载页」。
-  /// 必须有：测试环境里 url_launcher 的通道调用**永不返回**（不抛异常，所以
-  /// try/catch 救不了）—— 实测用它写用例会把整轮测试挂死。
   @visibleForTesting
   static Future<void> Function(String url)? debugOpenUrlOverride;
 
@@ -68,7 +50,6 @@ abstract final class UpdatePrompt {
     return s['dismissedUpdateVersion']?.toString() ?? '';
   }
 
-  /// 进入主界面后调用：已知有新版本就提示一次。
   static Future<void> maybePromptOnLaunch(BuildContext context) async {
     // 低于最低支持版本 → 交给 maybeForceUpgrade（不可跳过），这里不再弹可关闭的提示
     if (UpdateInfo.belowMinSupported) return;
@@ -82,15 +63,6 @@ abstract final class UpdatePrompt {
     await showUpdateDialog(context, info: info);
   }
 
-  /// **强制升级**：当前版本低于最低支持版本时，弹出不可关闭的升级提示。
-  ///
-  /// 与 [maybePromptOnLaunch] 的区别：
-  /// - 忽略「稍后」记录，每次启动都提示（用户没法靠关弹窗绕过）；
-  /// - 不显示「稍后」按钮，只能「立即更新」或「打开下载页」；
-  /// - 拿不到最新版本信息（离线/接口异常）时，也要拦住旧版本并给出下载页入口。
-  ///
-  /// 用途：淘汰有已知严重缺陷（如 2.2.40 的「套餐已被禁用」误报）
-  /// 或后端已不兼容的旧版本。阈值见 [AppInfo.minSupportedVersion]。
   static Future<void> maybeForceUpgrade(BuildContext context) async {
     // 先确保拿到服务端下发的最低版本（会话内只拉一次；失败则退化为本地阈值）
     await UpdateService.instance.fetchServerMinVersion();
@@ -147,15 +119,6 @@ abstract final class UpdatePrompt {
     await showUpdateDialog(context, info: info, force: true);
   }
 
-  /// 启动时：后台已经把新版本安装包下好了 → **直接静默装掉**（"重启即更新"）。
-  ///
-  /// 为什么需要：用户点了「检查更新」，包在后台下好了，但弹窗被关掉/没点安装，
-  /// 于是「下载完了却永远装不上」。这里在启动时补上最后一步。
-  ///
-  /// 只在 Windows 的**安装版**上做（便携版静默安装会装出第二份；macOS 走
-  /// 点击安装时就地替换的既有路径）。同一版本只自动尝试一次：万一是权限/安全
-  /// 软件拦下导致装不上，不做无限重试（否则每次启动都弹一下、永远升不上去），
-  /// 之后由常规更新弹窗引导手动安装。
   static Future<void> maybeAutoInstallPending(BuildContext context) async {
     if (!Platform.isWindows) return;
     if (!UpdateService.canInstallInApp) return;
@@ -223,7 +186,6 @@ abstract final class UpdatePrompt {
     (debugExitOverride ?? exit)(0);
   }
 
-  /// 手动检查更新（设置 →「版本更新」）。
   static Future<void> checkManually(BuildContext context) async {
     if (_busy || !context.mounted) return;
     _busy = true;
@@ -263,7 +225,6 @@ abstract final class UpdatePrompt {
     await showUpdateDialog(context, info: info, force: true);
   }
 
-  /// 新版本弹窗。点「立即更新」进入下载/安装流程；点「稍后」记住该版本。
   static Future<void> showUpdateDialog(
     BuildContext context, {
     required UpdateInfo? info,
@@ -360,8 +321,6 @@ abstract final class UpdatePrompt {
     }
   }
 
-  /// 立即更新：已下好直接装；没下好就带进度下载（最多等 3 分钟），
-  /// 仍失败则退化成「打开下载页手动下载」。
   static Future<void> installNow(
     BuildContext context, {
     required UpdateInfo? info,
@@ -485,17 +444,9 @@ abstract final class UpdatePrompt {
     (debugExitOverride ?? exit)(0);
   }
 
-  /// GitHub Releases 最新版页面（打开**网页**而不是直链：直链会被浏览器
-  /// 下载并被打上隔离属性，ad-hoc 签名的 App 一被隔离就报「已损坏」，
-  /// 用户反而更困惑；网页上能看清版本、平台和体积）
   static String get downloadPageUrl =>
       'https://github.com/${UpdateService.githubRepo}/releases/latest';
 
-  /// 应急兜底弹窗：自动更新走不通时，给出**能真正完成**的手动路径。
-  ///
-  /// 为什么需要它：自动更新会因为一堆我们控制不了的原因失败 —— 网络拉不动
-  /// GitHub 资源、/Applications 没写权限、安装包不完整、被安全软件拦下。
-  /// 没有这个入口时用户就卡死在「点了更新但装不上」这一步。
   static Future<void> _fallback(
     BuildContext context, {
     required UpdateInfo? info,
@@ -553,9 +504,6 @@ abstract final class UpdatePrompt {
     );
   }
 
-  /// macOS 手动安装说明：包含「已损坏」的成因与一行修复命令（可复制）。
-  /// 这条是最后一道应急预案：用户从浏览器下载后可能被 Gatekeeper 拦下
-  /// （我们的 App 是 ad-hoc 签名，一旦带隔离属性就只会报「已损坏」）。
   static Future<void> _showMacManualHelp(BuildContext context) async {
     if (!context.mounted) return;
     const cmd = 'xattr -dr com.apple.quarantine /Applications/MoneyFly.app';
@@ -630,14 +578,6 @@ abstract final class UpdatePrompt {
     );
   }
 
-  /// 显示进度弹窗并等待下载完成；超时或失败返回 path=null（cancelled=false）。
-  ///
-  /// 用户点「取消」时立即返回 `cancelled: true` 并关掉弹窗 —— 旧实现在这里
-  /// `barrierDismissible: false` + `PopScope(canPop: false)` 且**没有取消按钮**，
-  /// 一个可能持续几分钟的下载完全无法中止（连「不想装了」都表达不了）。
-  /// 注意：底层下载是 UpdateService 里与「后台预下载」共享的同一份任务，
-  /// 无法从 UI 侧 abort（服务层没有暴露 CancelToken），所以取消的语义是
-  /// **停止等待 + 不安装**，弹窗文案已明确说明，不再有「关不掉」的死锁感。
   static Future<({String? path, bool cancelled})> _downloadWithProgress(
     BuildContext context,
     UpdateInfo? info,
@@ -695,10 +635,6 @@ abstract final class UpdatePrompt {
     return (path: path, cancelled: cancelled && path == null);
   }
 
-  /// 打开下载页（直链 = GitHub 上与本机平台/架构匹配的那个安装包）
-  ///
-  /// 直连不通时（此前检查更新已切到镜像）这里也换成同一镜像地址 ——
-  /// 否则移动端用户点「去下载」会打开一个在他网络下打不开的 github.com 页面。
   static Future<void> openDownloadPage(String url) async {
     if (url.isEmpty) return;
     final override = debugOpenUrlOverride;
@@ -829,7 +765,6 @@ abstract final class UpdatePrompt {
   }
 }
 
-/// 可关闭的弹窗句柄（幂等；用弹窗自己的 navigator 关，避免关错栈）
 class _DialogHandle {
   _DialogHandle(this.close);
   final VoidCallback close;

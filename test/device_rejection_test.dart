@@ -5,19 +5,7 @@ import 'package:moneyfly/core/services/account_service.dart';
 import 'package:moneyfly/core/services/subscription_service.dart';
 import 'package:moneyfly/l10n/app_strings.dart';
 
-/// 后端「拒绝载荷」识别 + 连接门禁的回归测试。
-///
-/// 背景（用户实测反馈）：上限设成 N 台时，**范围内的第 N 台**更新订阅后点连接
-/// 提示"要升级设备"且连不上。根因是客户端把"当前设备数 ≥ 上限"直接当成
-/// "本机被拒绝"，而该条件对范围内的第 N 台同样成立。
-///
-/// 后端真正拒绝某台设备时的响应形态是**固定的 4 个消息节点**（面板
-/// generateErrorNodes），其中 `❌ 原因:` 写明原因（超限时=设备数量超限），
-/// server 一律是 baidu.com:1234。客户端必须只认这个"拒绝载荷"。
-///
-/// 上限值一律取后端设置（这里用 5/7 等不同数字，证明没有写死的 5）。
 
-/// 面板拒绝载荷（与 internal/services/config_update 的 generateErrorNodes 同形）
 String _rejectionPayload({String reason = '设备数量超限', String solution = '当前设备 6/5，请在官网删除不使用的设备'}) => '''
 proxies:
   - {name: "📢 官网: https://dy.moneyfly.top", server: baidu.com, port: 1234, type: ss, password: info, cipher: aes-128-gcm}
@@ -26,7 +14,6 @@ proxies:
   - {name: "💬 客服: 请在系统设置中配置", server: baidu.com, port: 1234, type: ss, password: error, cipher: aes-128-gcm}
 ''';
 
-/// 正常订阅：真实节点 + 信息节点（面板 addInfoNodes）
 String _normalPayload() => '''
 proxies:
   - {name: "📢 官网: https://dy.moneyfly.top", server: baidu.com, port: 1234, type: ss, password: info, cipher: aes-128-gcm}

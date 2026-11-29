@@ -29,8 +29,6 @@ import '../../widgets/country_flag.dart';
 import '../devices/devices_page.dart';
 import '../settings/settings_page.dart';
 
-/// 首页 · 连接页（设计稿 02）
-/// 电源按钮 / 智能·全局模式 / 自动测速选优卡 / 快速切换国家 / 实时速率
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
@@ -42,12 +40,10 @@ class _HomePageState extends State<HomePage>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   bool _loadingNodes = false;
 
-  /// 「开关开着但没有可用线路 → 自动连接没连上」的提示每次进页面只弹一次
   bool _autoConnectNoticeShown = false;
 
   static final _pillRadius = BorderRadius.circular(99);
 
-  /// 连接状态下的呼吸动画（仅连接时运行，断开即停 → 省电 + 流畅）
   late final AnimationController _pulse = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1800),
@@ -86,12 +82,6 @@ class _HomePageState extends State<HomePage>
     });
   }
 
-  /// 受限/被拒状态下的自动重试（每 60 秒一次，恢复正常后自动停）。
-  ///
-  /// 为什么需要：管理员在后台把设备上限从 1 改成 500（或打开"允许删除设备"开关）后，
-  /// 客户端此前只有在用户手动下拉刷新/重登时才可能更新，界面上一直停在
-  /// "升级设备 / 删除设备"的提示，用户以为自己的设备被拉黑了。
-  /// 这里定时自查：一旦账号不再受限就把订阅与状态刷新到最新。
   Timer? _blockedRetry;
   static const Duration _blockedRetryInterval = Duration(seconds: 60);
 
@@ -121,7 +111,6 @@ class _HomePageState extends State<HomePage>
     });
   }
 
-  /// 有新版本时弹提示。放到首帧之后：构建期弹窗会抛异常。
   void _onUpdateAvailable() {
     if (!UpdateService.hasUpdate.value) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -130,9 +119,6 @@ class _HomePageState extends State<HomePage>
     });
   }
 
-  /// 启动时先补最后一步：后台已下载好的新版本包直接静默安装（Windows 安装版）。
-  /// 这样「点了检查更新 → 后台下好 → 重启」就能真正完成升级，而不是永远停在
-  /// 「已下载」。
   void _onLaunchAutoInstall() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -140,8 +126,6 @@ class _HomePageState extends State<HomePage>
     });
   }
 
-  /// 兜底提示（一次性）：弹 SnackBar 说明 + 提供「回到我选的线路」。
-  /// 不占用任何布局（SnackBar 浮在页面上），因此不影响首页的"位置固定"改造。
   void _onLineFallback() {
     final notice = ServerPool.fallbackNotice.value;
     if (notice == null || !mounted) return;
@@ -207,9 +191,6 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  /// 刷新账号状态 + 节点列表。
-  /// 状态判定（到期/设备满/禁用）先于节点拉取完成，任何自动连接/手动连接
-  /// 都能基于真实状态拦截——不会出现「拉订阅之前就放行」的窗口。
   Future<void> _ensureNodes({bool force = false}) async {
     final conn = context.read<ConnectionController>();
     final hadNodes = conn.nodes.isNotEmpty;
@@ -296,11 +277,6 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  /// 尝试一次「启动时自动连接」，并把「开关开着却没连上」的原因讲清楚。
-  ///
-  /// 首页有 3 个入口会走到这里：冷启动（磁盘缓存秒显 / 网络订阅两条支路）、
-  /// 下拉刷新、回前台自动刷新。门闩在 [ConnectionController.autoConnectIfEnabled]
-  /// 里，所以多次调用最多只连一次。
   Future<AutoConnectOutcome> _autoConnect(ConnectionController conn) async {
     AutoConnectOutcome r;
     try {
@@ -366,12 +342,6 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  /// 连接前权限链（带引导）：
-  /// 1) 尚未授权时先弹自家说明框——告诉用户接下来系统会请求 VPN 权限、
-  ///    应该点「允许」，降低首次误点拒绝的概率；
-  /// 2) 授权失败（点了拒绝 / 系统框被吞没有弹出）→ 底部引导卡：
-  ///    重新授权 / 打开系统 VPN 设置（排查其他 VPN「始终开启」占用）/ 取消。
-  /// 返回 true = 权限就绪可继续连接。桌面端 isVpnPrepared 恒 true，直接放行。
   Future<bool> _ensurePermissionsGuided() async {
     final ps = PermissionService.instance;
     // 已授权过 → 不打扰；未授权 → 先解释一次再弹系统框
@@ -399,7 +369,6 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  /// 首次连接的 VPN 授权说明框（仅在尚未授权时出现一次）
   Future<bool> _showVpnExplainer() async {
     final res = await showDialog<bool>(
       context: context,
@@ -439,7 +408,6 @@ class _HomePageState extends State<HomePage>
     return res == true;
   }
 
-  /// 授权失败引导卡：返回 'retry' | 'settings' | null（取消）
   Future<String?> _showVpnDeniedSheet() {
     return showModalBottomSheet<String>(
       context: context,
@@ -516,7 +484,6 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  /// 受限账号（到期/设备满/禁用/未开通）弹窗 → 一键跳对应处理页
   void _showBlockedDialog(AccountService acc) {
     final emoji = switch (acc.status) {
       AccountStatus.expired => '⏰',
@@ -667,8 +634,6 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  /// 订阅信息条：到期时间 / 设备数量 / 剩余天数。
-  /// 颜色随账号状态变化（到期红 / 设备满橙 / 禁用红），正常态品牌蓝。
   Widget _buildSubInfoBar(AccountService acc) {
     final sub = acc.sub;
     final status = acc.status;
@@ -769,9 +734,6 @@ class _HomePageState extends State<HomePage>
     return '$h:$m';
   }
 
-  /// 受限账号顶部引导条：只有「确实受限」才出现，且按钮按状态区分 ——
-  /// 到期→去续费；设备满→升级设备/管理设备；禁用→无购买按钮；未开通→去开通。
-  /// 正常账号节点加载失败等临时问题不再被引导去购买（原实现按 nodes.isEmpty 判断）。
   Widget _buildAccountBanner(AccountService acc) {
     final status = acc.status;
     final (Color color, Color soft) = switch (status) {
@@ -1236,7 +1198,6 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  /// 错误区按钮：按失败类型分场景引导
   Widget _buildErrorActions(ConnectionController conn) {
     final guide = guideForConnError(conn.errorKind);
     final actions = <Widget>[
@@ -1271,7 +1232,6 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  /// 授权类失败：先引导权限（授权成功再重连）；普通失败直接重连
   Future<void> _retryConnect(ConnErrorKind kind) async {
     final conn = ConnectionController.instance;
     if (kind == ConnErrorKind.noVpnPermission ||
@@ -1330,7 +1290,6 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  /// 首页模式点按：TUN 需要管理员权限，未提权时先引导「以管理员身份重启」。
   Future<void> _selectMode(HomeMode mode) async {
     final conn = ConnectionController.instance;
     // 已经处于该模式时通常直接忽略；但 TUN 是个例外：设置里可能早就是
@@ -1380,7 +1339,6 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  /// 首页三态的名字（提示文案复用，避免各写一份 switch）
   String _homeModeLabel(HomeMode m) => switch (m) {
         HomeMode.smart => AppStrings.t('smart_mode'),
         HomeMode.global => AppStrings.t('global_mode'),
@@ -1410,23 +1368,9 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  /// 速率显示单位缓存（见 [_buildStats] 与 [formatSpeed] 的迟滞说明）
   String _upUnit = 'MB/s';
   String _downUnit = 'MB/s';
 
-  /// 快速切换国家：等宽网格（对称），点按即切该国延迟最优的在线节点。
-  ///
-  /// 三个决定（都来自实际反馈）：
-  ///  1. **只聚合已知国家**。`countryCode` 为空 / `'XX'`（订阅里未标地区的中转
-  ///     节点，例如 "JMS-1235364@c18s3..." 与 "未知 01"）不再进网格 —— 否则会
-  ///     出现一个写着「XX」的药丸，而且会抢掉一个真实国家的槽位。这些节点在
-  ///     节点列表 / 切换面板里照常可选。
-  ///  2. **固定 3 列等宽**。旧实现是 `Wrap`：国家一多就换行到 3~4 行（380 宽下
-  ///     实测 190px，把整页顶出屏幕）；后来改成单行横向滚动，高度稳了但用户
-  ///     看不到后面的国家。现在是恒定网格，既不随数量长高、也不藏东西。
-  ///  3. **行数随窗口高度**：默认/最小窗口（高 <820）2 行 = 自动最优 + 5 国；
-  ///     窗口拉高后 3 行 = 自动最优 + 8 国。槽位不足的国家可在「切换」面板里选。
-  ///     「自动最优」永远是第一格，任何窗口尺寸下都不会丢失。
   Widget _buildQuickCountries(ConnectionController conn, bool compact) {
     final byCountry = <String, ProxyNode>{};
     for (final n in conn.nodes) {
@@ -1487,8 +1431,6 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  /// 占位药丸（国家还没测出来时的骨架）：与真实药丸**等高同宽**，保证九宫格
-  /// 不会因为数据到位而跳位置（用户要求"固定位置、不临时生成卡片"）。
   Widget _placeholderPill() {
     return Container(
       decoration: BoxDecoration(
@@ -1508,7 +1450,6 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  /// 「自动最优」药丸：解除「固定节点 / 锁定国家」，回到全局选优。恒占网格第一格。
   Widget _autoBestPill(ConnectionController conn, int index) {
     // 亮着 = 当前没有任何固定/锁定（全局自动选最优）
     final active = conn.lockedCountry == null && conn.pinnedTag == null;
@@ -1543,9 +1484,6 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  /// 国家药丸：国旗 + 国家名 + 该国最低延迟。
-  /// 点它 = **锁定国家**（只在该国范围内自动挑最优，允许换节点），
-  /// 与「点节点 = 固定节点」区分开。
   Widget _countryPill(
       ConnectionController conn, MapEntry<String, ProxyNode> e, bool compact, int index) {
     // 高亮 = 当前正处于「锁定该国」状态（固定了具体节点时不高亮国家格）
@@ -1591,7 +1529,6 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  /// 药丸外壳：铺满所在单元格（等宽），内容居中
   Widget _pillShell({required bool active, required Color color, required Widget child}) {
     return Container(
       alignment: Alignment.center,
@@ -1606,10 +1543,6 @@ class _HomePageState extends State<HomePage>
   }
 }
 
-/// 节点选择底部面板（从首页「切换」进入）。
-/// 测速逐节点回填会高频 notify（~10fps），每次整表重排 O(n log n) 会把低端机
-/// 主线程打满，表现为面板卡死/空白。这里把「重排」节流到 300ms，其余 notify
-/// 仅重绘可见项（高亮/延迟文本），既保留实时延迟又避免卡顿。
 class _NodePickerSheet extends StatefulWidget {
   const _NodePickerSheet({required this.conn});
   final ConnectionController conn;
@@ -1621,7 +1554,6 @@ class _NodePickerSheet extends StatefulWidget {
 class _NodePickerSheetState extends State<_NodePickerSheet> {
   List<ProxyNode> _sorted = const [];
 
-  /// 上一轮通知时是否在测速：用于识别「测速刚结束」这一次转换
   bool _wasTesting = false;
 
   @override
@@ -1898,7 +1830,6 @@ class _ModeOption extends StatelessWidget {
   }
 }
 
-/// 速率显示：MB/s 与 KB/s 之间带**迟滞**切换，避免刚归零就换单位。
 ({String value, String unit}) formatSpeed(double mbps, {String? lastUnit}) {
   const kb = 'KB/s';
   const mb = 'MB/s';
@@ -1908,11 +1839,6 @@ class _ModeOption extends StatelessWidget {
   return (value: (mbps * 1024).toStringAsFixed(0), unit: kb);
 }
 
-/// 速率卡：**一张卡里两条曲线**（上行蓝、下行绿），加当前数值。
-///
-/// 用户要求：不要上行一张卡、下行一张卡各一条瞬时折线，而是一个整体的卡片、
-/// 上面两条不同颜色的曲线 —— 既是"一个整体"，也能一眼比出上下行的量级。
-/// 图高恒定（无数据时只有基线），所以订阅刷新/断连都不会让卡片高度变化。
 class _TrafficCard extends StatelessWidget {
   const _TrafficCard({
     required this.compact,
@@ -1982,7 +1908,6 @@ class _TrafficCard extends StatelessWidget {
     );
   }
 
-  /// 图例 + 当前值：颜色与曲线一一对应（谁是哪条线，一眼看得出）
   Widget _speedLegend({
     required IconData icon,
     required String label,
@@ -2037,7 +1962,6 @@ class _TrafficCard extends StatelessWidget {
   }
 }
 
-/// #3 顶部信息条单元格（窄屏自动收缩，不溢出）
 class _InfoCell extends StatelessWidget {
   const _InfoCell({required this.label, required this.value, this.flex = 1, this.highlight = false});
   final String label;
@@ -2072,8 +1996,6 @@ class _InfoCell extends StatelessWidget {
   }
 }
 
-/// 已连接会话信息(时长 + 本次上下行累计)：独立 1s 自刷新,
-/// 不触发整页/整卡重建(连接卡其它内容保持静态)
 class _SessionInfo extends StatefulWidget {
   const _SessionInfo({required this.conn});
   final ConnectionController conn;

@@ -13,57 +13,28 @@ import 'settings_store.dart';
 import 'subscribe_url_failover.dart';
 import 'subscription_cache.dart';
 
-/// 订阅拿不到节点的**可区分原因**。
-///
-/// 为什么需要：历史上「更新订阅没有节点」在客户端是**全静默**的 —— 到期、
-/// 未开通、订阅被停用、后端没给订阅地址、后端返回故障页，全都只返回空列表，
-/// 用户看到的只有「没有可用节点」，既不知道原因也不知道下一步该做什么。
-/// 这里把原因分类出来，UI 才能给出**能真正解决问题**的动作（续费 / 设备管理 /
-/// 重新登录 / 重试）。
 enum SubscribeIssue {
-  /// 本机设备被移除（后端 403「已被移除并踢下线」）→ 重新登录以重新绑定本机
   deviceKicked,
 
-  /// 套餐已到期 → 去续费
   expired,
 
-  /// 尚未开通套餐 → 去开通
   noSubscription,
 
-  /// 订阅被管理员停用 / 状态异常 → 联系客服
   subscriptionDisabled,
 
-  /// 账号被禁用 → 联系客服
   accountDisabled,
 
-  /// 设备数量已达上限 → 设备管理（删掉不再使用的设备）
   deviceFull,
 
-  /// 有套餐但后端没下发订阅地址（异常）→ 重新登录 / 重试
   noSubscribeUrl,
 
-  /// 登录态失效（401 / 令牌过期 / 未授权）→ 重新登录
-  ///
-  /// 为什么单列一类：旧实现把所有认不出的错误都归到 [network]，于是
-  /// 「登录已过期」也被显示成「网络服务端异常，暂时拿不到最新订阅」——
-  /// 用户反复重试、重装、换网络都没用（唯一出路是重新登录），客诉不断。
   authRequired,
 
-  /// 网络 / 后端异常 → 重试
   network,
 
-  /// 后端返回的不是订阅内容（故障页 / HTML / 跳登录）→ 已保留上次线路，可重试
   badContent,
 }
 
-/// 订阅服务：拉取订阅信息 → 获取 Clash YAML → 解析节点列表
-///
-/// 数据流（对应「运行拉取订阅并覆盖旧配置」要求）：
-/// - 每次成功从网络拉取订阅 → 覆盖写入本地磁盘缓存（[SubscriptionCache]）
-///   与内存缓存；
-/// - 网络失败 → 回退读取本安装/本版本的有效本地缓存，保证登录后拿不到
-///   节点时至少能看到最近一次成功拉到的线路（离线兜底，绝不静默空白）；
-/// - 登出/切号 → [clearCache] 同时清内存与磁盘缓存，杜绝旧账号节点残留。
 class SubscriptionService {
   SubscriptionService._();
   static final SubscriptionService instance = SubscriptionService._();
@@ -72,21 +43,15 @@ class SubscriptionService {
   DateTime _cacheTime = DateTime.fromMillisecondsSinceEpoch(0);
   static const _cacheTtl = Duration(minutes: 30);
 
-  /// 最近一次成功拉取订阅的时间（首页「节点更新于 xx:xx」展示用）
   DateTime? get lastUpdatedAt {
     final t = _cacheTime;
     return t.millisecondsSinceEpoch <= 0 ? null : t;
   }
 
-  /// 清缓存/登出代次：拉取在途期间登出 → 结果作废，禁止把旧账号数据写回
-  /// 内存或磁盘缓存（防止登出竞态让旧缓存"复活"到下一个账号）
   int _epoch = 0;
 
-  /// 拉取请求序号（见 [_pullAndCache]）：只允许最后一次发出的请求写缓存，
-  /// 防止「准入状态变化前发出的旧请求」晚到后把老配置写回去。
   int _reqSeq = 0;
 
-  /// 登出/切号时清空节点缓存（内存 + 磁盘），避免旧账号节点残留到新账号
   void clearCache() {
     _lastIssue = null;
     _deviceRejected = false;
@@ -96,15 +61,6 @@ class SubscriptionService {
     unawaited(SubscriptionCache.instance.clear());
   }
 
-  /// 冷启动即时展示用：只读本地磁盘缓存并解析出节点，**不发任何网络请求**、
-  /// 不改内存缓存/时间戳/代次。首页冷启动先用它秒显上次的线路（避免弱网下
-  /// 干等 fetchInfo → 首页转圈/空白），随后由 fetchNodes(force:true) 后台
-  /// 刷新覆盖。返回空列表表示无有效缓存（无缓存 / 版本过期 / 换号失效，
-  /// 失效判定与删除由 SubscriptionCache.readLatest 内部完成）。
-  ///
-  /// 注意：这里读到的缓存**不经过账号门禁判定**（到期/禁用），因此仅用于
-  /// UI 即时展示；真正能否连接仍由 AccountService 门禁 + fetchNodes 决定，
-  /// 受限账号的 applySubscriptionNodes([]) 会清空展示，不会放行旧线路。
   Future<List<ProxyNode>> loadCachedNodes() async {
     try {
       final cached = await SubscriptionCache.instance.readLatest();
@@ -115,28 +71,9 @@ class SubscriptionService {
     }
   }
 
-  /// 最近一次拉取「为什么没有节点」（成功拉到时清空）。UI 据此弹可操作提示。
   SubscribeIssue? get lastIssue => _lastIssue;
   SubscribeIssue? _lastIssue;
 
-  /// 后端是否**真的拒绝**了本设备（而不是"设备数达到上限"这种信息层提示）。
-  ///
-  /// 判定依据是订阅响应本身：受限状态下面板只会下发 4 个"消息节点"
-  /// （📢 官网 / ❌ 原因 / 💡 解决 / 💬 客服，server 均为 baidu.com:1234），
-  /// 其中 ❌ 原因 写明原因。只有**拿到这种拒绝载荷**才拒绝连接：
-  ///   - 上限 5 台时，第 1~5 台（含范围内的第 5 台）拿到的是真实节点 →
-  ///     deviceRejected=false → 照常连接，只在界面上提示"已达上限，可升级"；
-  ///   - 第 6 台拿到拒绝载荷（原因=设备数量超限）→ deviceRejected=true →
-  ///     拒绝连接并引导升级设备/删除闲置设备。
-  /// 与 [classifyFromInfo] 的区别：后者只看"当前设备数≥上限"这个数字，
-  /// 范围内的第 N 台同样满足该条件，因此**不能**用它作为连接门禁。
-  /// 后端**不再**拒绝本机时清掉粘滞标记。
-  ///
-  /// 场景（用户实测）：上限 1 台时第 2 台被拒 → deviceRejected=true、界面显示
-  /// "升级/删除设备"；管理员随后把上限改成 500，若不清这个标记，客户端会一直
-  /// 停在"被拒绝"状态（无法更新订阅、无法连接），看起来像被拉黑。
-  /// 判定依据用**后端下发的数字**（current_devices < device_limit 即已放宽），
-  /// 不用本地时间/本地计算。
   Future<void> clearRejectionIfInRange(SubscriptionInfo info) async {
     if (!_deviceRejected) return;
     final limit = info.deviceLimit;
@@ -152,9 +89,6 @@ class SubscriptionService {
   bool get deviceRejected => _deviceRejected;
   bool _deviceRejected = false;
 
-  /// 原因分类：订阅信息 → 原因（null = 信息层面正常）。
-  /// 与 [AccountService.classify] 的优先级保持一致（账号禁用 > 停用 > 到期 > 设备满 > 未开通），
-  /// 避免同一个用户在两处被判成不同状态。
   static SubscribeIssue? classifyFromInfo(SubscriptionInfo s) {
     if (s.accountDisabled) return SubscribeIssue.accountDisabled;
     final subActive =
@@ -174,7 +108,6 @@ class SubscriptionService {
     return null;
   }
 
-  /// 原因分类：错误文案 → 原因。
   static SubscribeIssue classifyFromError(String msg) {
     if (isKickedMessage(msg)) return SubscribeIssue.deviceKicked;
     if (_isDisableMessage(msg)) return SubscribeIssue.accountDisabled;
@@ -207,18 +140,9 @@ class SubscriptionService {
     return SubscribeIssue.network;
   }
 
-  /// 占位/消息节点判定：面板在下发信息节点与拒绝载荷时都用
-  /// `{server: baidu.com, port: 1234, type: ss}` 这种"假节点"承载文案，
-  /// 它们**不能**被连接（点了必然失败），只用于展示。
   static bool isMessageNode(ProxyNode n) =>
       n.server.trim().toLowerCase() == 'baidu.com' && n.port == 1234;
 
-  /// 识别后端「拒绝载荷」：受限状态（设备超限/到期/失效/禁用…）时面板只下发
-  /// 消息节点，其中 `❌ 原因: xxx` 写明原因。返回原因文案；不是拒绝载荷则 null。
-  ///
-  /// 入参是**订阅原文**而不是解析结果：解析器会把 server=baidu.com 的消息节点
-  /// 过滤掉（用户点不到假节点，这是对的），解析完再看就什么都不剩了，
-  /// 必须在原文里认这个标记。正常响应里没有 `❌ 原因:`。
   static final RegExp _rejectionReasonRe = RegExp(r'❌ 原因:([^"\r\n,}]*)');
 
   static String? rejectionReasonFromRaw(String raw) {
@@ -228,7 +152,6 @@ class SubscriptionService {
     return reason.isEmpty ? '订阅不可用' : reason;
   }
 
-  /// 拒绝原因 → 问题分类（连接门禁与提示文案共用）。
   static SubscribeIssue issueFromRejectionReason(String reason) {
     if (reason.contains('设备')) return SubscribeIssue.deviceFull;
     if (reason.contains('过期')) return SubscribeIssue.expired;
@@ -243,9 +166,6 @@ class SubscriptionService {
     return SubscribeIssue.badContent;
   }
 
-  /// 可连接节点：拒绝载荷里那 4 个承载文案的"假节点"必须剔除，
-  /// 否则用户会点到 server=baidu.com 的占位条目，连接必然失败。
-  /// 正常载荷（reason == null）原样返回，不改变既有行为。
   static List<ProxyNode> connectableNodes(
           List<ProxyNode> nodes, String? rejectionReason) =>
       rejectionReason == null
@@ -255,18 +175,6 @@ class SubscriptionService {
   @visibleForTesting
   set deviceRejected(bool v) => _deviceRejected = v;
 
-  /// 订阅原文是否**看起来像**一份订阅（节点链接 / Clash YAML / JSON / base64）。
-  ///
-  /// 用途：区分两种「解析出 0 个节点」——
-  ///   1) 后端**故意**下发的占位内容（到期/禁用场景）→ 必须覆盖本地旧配置；
-  ///   2) 后端返回了故障页 / HTML 错误页 / 跳登录页 → **绝不能**据此清空用户的
-  ///      线路（一次后端抖动就把用户的节点全抹掉，用户只会看到「没有节点」）。
-  /// 订阅原文是否**看起来像**一份订阅（Clash YAML / base64 节点列表 / 明文节点链接 / 带订阅字段的 JSON）。
-  ///
-  /// 判据必须**结构化**。旧实现是「以 `{`/`[` 开头即算」「正文含 `://` 即算」——
-  /// 而网关/WAF/运营商的 HTML 拦截页几乎都带 `https://…`，于是那份错误页被当成
-  /// 「合法但空的订阅」：清空内存线路、**覆盖磁盘离线兜底缓存**，还把 `_lastIssue`
-  /// 置空（首页一句提示都没有）→ 客户下次断网冷启动真的一片空白。
   static bool looksLikeSubscription(String raw) {
     final t = raw.trim();
     if (t.isEmpty) return false; // 空正文单独按「空订阅」处理，不算异常
@@ -294,16 +202,12 @@ class SubscriptionService {
     return false;
   }
 
-  /// 「行首是已知节点协议」的判据（多行；大小写不敏感）
   static final RegExp _linkLineRe = RegExp(
     r'^(vmess|vless|trojan|ss|ssr|socks|socks5|hysteria|hysteria2|hy2|tuic|anytls|wireguard)://',
     multiLine: true,
     caseSensitive: false,
   );
 
-  /// 服务端给的**一句话**（JSON message 或短文本），而不是网关/WAF 的整页 HTML。
-  /// 破坏性动作（断连 / 清缓存 / 拉黑）只允许在这句话上触发：旧实现在任意响应体
-  /// 上做关键词匹配，一张恰好含 "removed" 的拦截页就能把客户正在用的连接断开。
   static bool _isServerSentence(String msg) {
     final s = msg.trim();
     if (s.isEmpty || s.length > 160) return false;
@@ -317,12 +221,6 @@ class SubscriptionService {
     return true;
   }
 
-  /// 获取订阅信息（XBoard 兼容 /user/subscribe）
-  ///
-  /// 非 JSON 对象（HTML 拦截页 / 空响应 / 数组）**必须抛错**，绝不能伪造成一份
-  /// `isActive:false` 的空订阅 —— 旧实现这么做，于是 Cloudflare/WAF 拦一下、
-  /// 网关回个 HTML，客户端就显示「套餐已被禁用」（到期未设置/设备 0/0/剩余 0 天），
-  /// 把网络/云盾问题误报成封号。
   Future<SubscriptionInfo> fetchInfo() async {
     final data = await ApiClient.instance.get(Endpoints.userSubscribe);
     if (data is! Map) {
@@ -335,18 +233,6 @@ class SubscriptionService {
     return SubscriptionInfo.fromJson(Map<String, dynamic>.from(data));
   }
 
-  /// 获取并解析节点列表（带 30 分钟内存缓存，force 强制刷新）。
-  ///
-  /// 账号可用性前置判定（重点修复「到期/禁用后仍加载旧配置」）：
-  /// - 账号受限（到期 / 订阅被停用 / 账号被禁用）→ **先于任何缓存**清空
-  ///   内存与磁盘缓存并返回空列表：更新订阅加载的是「失效状态」，绝不加载
-  ///   到期前拉到并存下来的老配置，也绝不回退本地磁盘缓存；
-  /// - 账号正常：force 刷新 → 成功覆盖内存与磁盘缓存；网络/后端失败 →
-  ///   回退本地缓存（仅当缓存属于当前安装且版本匹配），保证「运行即拉新
-  ///   订阅覆盖旧配置」，断网时也不至于登录后一片空白。
-  /// 订阅同步中（含拉取 + 解析）。UI 用它显示「正在同步订阅…」：
-  /// 刚登录 / 刚刷新时这是**过程**，不该被展示成错误。
-  /// 放在这里而不是各调用点 —— fetchNodes 是所有订阅拉取的唯一收口。
   final ValueNotifier<bool> syncing = ValueNotifier<bool>(false);
   int _syncingDepth = 0;
 
@@ -417,8 +303,6 @@ class SubscriptionService {
     }
   }
 
-  /// 错误文案是否命中「设备被踢下线」（后端删除设备后的订阅 403 提示）。
-  /// 供 UI/调度器识别后断开连接、清空节点并提示用户。
   static bool isKickedMessage(String msg) =>
       _isServerSentence(msg) &&
       (msg.contains('已被移除') ||
@@ -426,7 +310,6 @@ class SubscriptionService {
        msg.toLowerCase().contains('removed') ||
        msg.toLowerCase().contains('kicked'));
 
-  /// 拉取订阅原文 → 后台解析 → 校验 epoch/请求序号后覆盖内存与磁盘缓存
   Future<List<ProxyNode>> _pullAndCache(
       SubscriptionInfo info, int epoch) async {
     // 请求序号：同一账号下可能并发拉取（手动刷新 + 定时刷新 + 回前台 + 购买后
@@ -566,8 +449,6 @@ class SubscriptionService {
     return nodes;
   }
 
-  /// 判定错误文案是否命中「禁用/封禁」（账号不可用类，需与
-  /// [AccountService] 判定口径一致；放这里避免循环依赖）
   static bool _isDisableMessage(String msg) {
     if (!_isServerSentence(msg)) return false;
     final m = msg.toLowerCase();
@@ -577,7 +458,6 @@ class SubscriptionService {
         m.contains('banned');
   }
 
-  /// 账号受限：清空内存与磁盘缓存（磁盘删除尽力而为，不阻塞主流程）
   void _dropAllCaches() {
     // 递增代次：作废所有在途拉取 —— 受限清缓存后，任何尚未完成的旧请求
     // （旧 epoch）都不能再把数据写回内存/磁盘缓存（防"清完又复活"）
@@ -587,10 +467,6 @@ class SubscriptionService {
     unawaited(SubscriptionCache.instance.clear());
   }
 
-  /// 拉订阅正文的统一入口：**成功/失败都记到线路池**（③ 冷却 + ⑦ 诊断）。
-  ///
-  /// 成功 → 立即解除该域名的失败冷却（下次优先用它）；
-  /// 失败 → 进入冷却（10 分钟内降级为兜底项，避免每次刷新都白等一次超时）。
   static Future<String> _fetchSubscribeUrl(String url) async {
     try {
       final raw =
@@ -609,18 +485,12 @@ class SubscriptionService {
     }
   }
 
-  /// 单次尝试失败 → 域名冷却 + 运行日志（客服可见：哪个域名、什么原因）
   static void _noteLineFailure(String url, String reason) {
     final host = Uri.tryParse(url)?.host ?? url;
     ServerPool.instance.noteDomainFailure(url, kind: reason);
     AppLog.log('LINE', '订阅地址不可用 [$reason]：$host');
   }
 
-  /// 把订阅地址改写到**当前生效的服务器线路**域名（同 token，同一份订阅）。
-  ///
-  /// 返回空串表示无需/无法改写（已是当前线路、地址不合法、拿不到线路地址）。
-  /// 只有地址里带 token 时才改写：没有 token 的地址（自建面板的固定路径）换域名
-  /// 未必存在，保持原样交给轮换逻辑处理。
   static String _pinToActiveLine(String subscribeUrl) {
     if (SubscribeUrlFailover.tokenOf(subscribeUrl).isEmpty) return '';
     try {
@@ -630,10 +500,6 @@ class SubscriptionService {
     }
   }
 
-  /// 拉取订阅原文（单地址，失败回退同一份订阅的本地缓存）。
-  ///
-  /// 主流程已改为 [SubscribeUrlFailover.fetchFirst] 的多地址轮换（见 [_pullAndCache]）；
-  /// 本方法是"只取一个地址、不做轮换"的变体，供分享/导出与测试使用。
   Future<String> fetchRawWithCacheFallback(String subscribeUrl) async {
     try {
       return await ApiClient.instance
@@ -649,8 +515,6 @@ class SubscriptionService {
     }
   }
 
-  /// 订阅自定义 UA（设置为空时返回 null → 用默认 MoneyFly/<版本>）。
-  /// 部分机场按 UA 返回不同客户端格式，用户需要能自救。
   static Future<String?> _subscriptionUa() async {
     try {
       final s = await SettingsStore.instance.load();
@@ -661,30 +525,12 @@ class SubscriptionService {
     }
   }
 
-  /// 面板展示性伪节点过滤（📢官网 / ⏰到期 / 📱设备 / 💬客服 等，server 为 baidu.com 占位）。
-  /// 口径收敛到 [isPanelPseudoNode]：测速侧必须用同一判据跳过这些占位项
-  /// （否则会被当成「超快节点」或在内核里 404，两种测速方式结果互相矛盾）。
   static bool _isPanelPseudoNode(ProxyNode n) => n.isPanelPseudo;
 
-  /// isolate 入口（compute 要求顶层/静态函数）
   static List<ProxyNode> _parseInIsolate(String raw) => parseClashYaml(raw);
 
-  /// base64 里需要忽略的「噪声字符」：空白（换行 / CR / 制表 / 空格）、
-  /// 零宽空格与 BOM。订阅面板导出时经常折行、末尾带 `\n`。
   static final RegExp _b64Noise = RegExp(r'[\s\u200b\ufeff]+');
 
-  /// 宽松 base64 解码（返回 null 表示确实解不出来）。
-  ///
-  /// Dart 的 `base64.normalize` 遇到**任何**非 base64 字符会直接抛
-  /// `FormatException`（它只负责把 URL-safe 字母表归一化，不剥离空白）。
-  /// 而机场订阅几乎都是「一整行 base64 + 结尾换行」，长串还会按 76 字符
-  /// 折行。旧实现拿**未清洗**的原文调用 normalize，异常又被 `catch (_) {}`
-  /// 吞掉 → text 退回 base64 原文 → 逐行 `_parseLink` 全部落空 →
-  /// **整份订阅静默解析成 0 个节点**（用户看到「没有节点 / 测不了速」，
-  /// 日志里却没有任何报错）。
-  ///
-  /// 这里先清洗空白、归一化 URL-safe 字母表、补齐缺失的 `=` 填充，
-  /// 兼容「无填充」「折行」「带 BOM」等真实面板产物。
   static String? _b64DecodeLoose(String raw) {
     var s = raw.replaceAll(_b64Noise, '');
     if (s.isEmpty) return null;
@@ -704,7 +550,6 @@ class SubscriptionService {
     }
   }
 
-  /// 解析 Clash YAML 中的 proxies
   static List<ProxyNode> parseClashYaml(String raw) {
     if (raw.trim().isEmpty) return [];
     dynamic doc;
@@ -746,9 +591,6 @@ class SubscriptionService {
         .toList();
   }
 
-  /// 兼容 base64 / 明文链接列表：vmess / vless / trojan / ss / socks5 /
-  /// hysteria2（含 `hy2://` 简写）/ tuic / anytls 等，统一转成 mihomo 认识的
-  /// Clash map。
   static List<ProxyNode> parseBase64Nodes(String raw) {
     String text = raw;
     final decoded = _b64DecodeLoose(raw);
@@ -783,7 +625,6 @@ class SubscriptionService {
     return null;
   }
 
-  /// host:port → (host, port)；IPv6（[::1]:443）与非法端口返回 null
   static (String, int)? _hostPort(String s) {
     final colon = s.lastIndexOf(':');
     if (colon <= 0) return null;
@@ -792,7 +633,6 @@ class SubscriptionService {
     return (s.substring(0, colon), port);
   }
 
-  /// query 字符串 → 已解码的键值对（URL 解码 key/value）
   static Map<String, String> _queryParams(String q) {
     final params = <String, String>{};
     for (final kv in q.split('&')) {
@@ -805,7 +645,6 @@ class SubscriptionService {
     return params;
   }
 
-  /// 安全的 URL 解码：非法百分号编码（如裸中文 tag）回退原串，不丢节点
   static String _safeDecode(String raw) {
     try {
       return Uri.decodeComponent(raw);
@@ -814,7 +653,6 @@ class SubscriptionService {
     }
   }
 
-  /// base64url 解码（SSR 各字段用 base64url、无 padding）；非 base64 原样返回
   static String _b64UrlDecode(String s) {
     if (s.isEmpty) return '';
     return _b64DecodeLoose(s) ?? s;
@@ -825,7 +663,6 @@ class SubscriptionService {
     return hash >= 0 ? _safeDecode(uri.substring(hash + 1)) : null;
   }
 
-  /// 解析 `scheme://cred@host:port?query#tag`（不含 ss/socks 的 base64 userinfo 特例）
   static ({String cred, String host, int port, Map<String, String> q})?
       _parseUserinfoUri(String scheme, String uri) {
     // 按 URI 自己声明的协议长度切前缀，**不能**按传入的 scheme 长度切：
@@ -1020,9 +857,6 @@ class SubscriptionService {
     );
   }
 
-  /// 解析 Shadowsocks 链接，兼容两种主流格式：
-  /// - SIP002：`ss://base64(method:password)@host:port#tag`（userinfo 是 base64）
-  /// - legacy：`ss://base64(method:password@host:port)#tag`（整串 base64）
   static ProxyNode? _parseSs(String uri) {
     try {
       final withoutScheme = uri.substring('ss://'.length);
@@ -1067,7 +901,6 @@ class SubscriptionService {
     }
   }
 
-  /// socks5：`socks://base64(user:pass)@host:port#tag`（userinfo 可选、可 base64）
   static ProxyNode? _parseSocks(String uri) {
     try {
       final scheme = uri.startsWith('socks5://') ? 'socks5://' : 'socks://';
@@ -1206,8 +1039,6 @@ class SubscriptionService {
     );
   }
 
-  /// 解析 ShadowsocksR：`ssr://base64(server:port:protocol:method:obfs:password/?obfsparam=...&remarks=...)`
-  /// 其中 password/obfsparam/protoparam/remarks/group 均为 base64url。
   static ProxyNode? _parseSsr(String uri) {
     try {
       final decoded = _b64UrlDecode(uri.substring('ssr://'.length));
@@ -1258,8 +1089,6 @@ class SubscriptionService {
     }
   }
 
-  /// 解析 Hysteria v1：`hysteria://host:port/?auth=...&peer=...&obfs=xplus#tag`
-  /// （v1 无 userinfo，密码在 auth 参数里，与 hysteria2 不同）
   static ProxyNode? _parseHysteria(String uri) {
     try {
       final without = uri.substring('hysteria://'.length);
@@ -1303,8 +1132,6 @@ class SubscriptionService {
     }
   }
 
-  /// 解析 WireGuard：`wireguard://base64(ini_conf)#tag`
-  /// （链接里直接是 base64 的 .conf 内容，解析成 mihomo wireguard map）
   static ProxyNode? _parseWireguard(String uri) {
     try {
       final conf = _b64UrlDecode(uri.substring('wireguard://'.length).split('#').first);

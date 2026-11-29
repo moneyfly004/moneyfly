@@ -2,28 +2,13 @@ import Flutter
 import Foundation
 import NetworkExtension
 
-/// App 侧 VPN 控制通道。
-///
-/// 与 Android 的 `top.moneyfly/vpn_core` **同名同参**，因此 Dart 侧
-/// （`ProxyCoreEmbedded`）可以复用 Android 那套结构：
-///   startVpn / stopVpn / isVpnRunning / kernelVersion / fetchKernelLogs / lastStartError
-/// 另外为 iOS 增加诊断方法（Android 无对应实现，Dart 侧按需调用）：
-///   vpnStatus / fetchTunnelLog / fetchTunnelDiag
-///
-/// 职责边界：App 只负责「把配置交给系统 VPN 子系统并起停隧道」，内核跑在
-/// PacketTunnel 扩展进程里；切节点/测速/流量仍走内核的 Clash API（Dart 直连
-/// 127.0.0.1:<apiPort>）。
 class VpnCorePlugin {
 
     private static let appGroupId = "group.top.moneyfly.app"
     private static let tunnelBundleId = "top.moneyfly.app.tunnel"
 
-    /// 最近一次启动失败原因（Dart 侧连接失败时读取，给出可诊断信息）
     private static var lastError: String?
 
-    /// App 侧诊断轨迹：记录每次连接尝试的关键节点与 NE 会话状态变化。
-    /// 与扩展侧轨迹互补 —— 即使扩展根本没起来（或 App Group 失效读不到扩展文件），
-    /// 这里也能看出「配置是否保存成功 / 会话经历了哪些状态 / 最终停在哪」。
     private static var diagNotes: [String] = []
     private static let diagStart = Date()
     private static var statusObserver: NSObjectProtocol?
@@ -47,15 +32,10 @@ class VpnCorePlugin {
         }
     }
 
-    /// 增量读内核日志的游标（字节偏移）
     private static var logCursor: UInt64 = 0
 
-    /// 隧道进入 reasserting 的时刻。该中间态若持续过久，说明隧道实际已不可用，
-    /// 但 NEVPNStatus 仍报「活着」—— 看门狗会因此永远不判死（真机「假连接」根因）。
     private static var reassertingSince: Date?
 
-    /// NE 状态变化的事件通道（原生 → Dart）。系统状态是最终事实，必须回传，
-    /// 否则扩展被 iOS 终止后 App 会一直停在「已连接」。
     static var statusSink: FlutterEventSink?
 
     static func register(with messenger: FlutterBinaryMessenger) {
@@ -98,8 +78,6 @@ class VpnCorePlugin {
         statusChannel.setStreamHandler(StatusStreamHandler())
     }
 
-    /// FlutterEventChannel 的 StreamHandler：订阅时回放当前状态，之后随
-    /// NEVPNStatusDidChange 持续推送。
     final class StatusStreamHandler: NSObject, FlutterStreamHandler {
         func onListen(withArguments arguments: Any?,
                       eventSink events: @escaping FlutterEventSink) -> FlutterError? {
@@ -258,7 +236,6 @@ class VpnCorePlugin {
         }
     }
 
-    /// 隧道详细状态（诊断用）：`none/<无配置>`、`invalid/…`、`disconnected/…` 等
     private static func handleVpnStatus(_ result: @escaping FlutterResult) {
         let groupOk = FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: appGroupId) != nil
@@ -296,11 +273,6 @@ class VpnCorePlugin {
 
     // MARK: - 日志与诊断
 
-    /// 内核日志由扩展抽到 App Group 的 kernel.log（内核缓冲在扩展进程里，
-    /// App 读不到），这里沿用与 Android 相同的两种语义：
-    /// - `incremental == true`：返回增量（游标推进）
-    /// - 无参：返回全文（不动游标）
-    /// App Group 里 go-stderr.log 的尾部（内核崩溃/致命错误现场）。
     private static func kernelStderrTail(lines: Int) -> String {
         guard let container = FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: appGroupId) else { return "" }
@@ -351,7 +323,6 @@ class VpnCorePlugin {
         ])
     }
 
-    /// 扩展写入 App Group 的启动轨迹（tunnel.log）——扩展被系统杀掉后仍可读
     private static func handleFetchTunnelLog(_ result: @escaping FlutterResult) {
         guard let container = FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: appGroupId) else {
@@ -366,8 +337,6 @@ class VpnCorePlugin {
         reply(result, text)
     }
 
-    /// 向**正在运行的扩展**索取内存里的启动轨迹（sendProviderMessage）。
-    /// 失败本身就是有价值的信息：说明扩展没在运行。
     private static func handleFetchTunnelDiag(_ result: @escaping FlutterResult) {
         withManager { manager in
             guard let session = manager?.connection as? NETunnelProviderSession else {
@@ -387,7 +356,6 @@ class VpnCorePlugin {
 
     // MARK: - 工具
 
-    /// 观察 NE 会话状态变化（真机排查关键：连接尝试往往停在某个中间态）。
     private static func observeStatus(_ manager: NETunnelProviderManager) {
         if let statusObserver {
             NotificationCenter.default.removeObserver(statusObserver)
@@ -406,7 +374,6 @@ class VpnCorePlugin {
         }
     }
 
-    /// 记录/清除 reasserting 起始时间（用于判断是否卡死在该中间态）。
     private static func updateReasserting(_ status: NEVPNStatus) {
         if status == .reasserting {
             if reassertingSince == nil { reassertingSince = Date() }
@@ -415,7 +382,6 @@ class VpnCorePlugin {
         }
     }
 
-    /// 把当前 NE 状态回放给刚订阅的 Dart 侧。
     static func emitCurrentStatus() {
         withManager { manager in
             guard let manager else { return }
@@ -424,7 +390,6 @@ class VpnCorePlugin {
         }
     }
 
-    /// 推送状态到 Dart（主线程）。
     static func emitStatus(_ name: String) {
         DispatchQueue.main.async {
             statusSink?(name)
@@ -441,7 +406,6 @@ class VpnCorePlugin {
         }
     }
 
-    /// FlutterResult 必须在主线程回调
     private static func reply(_ result: @escaping FlutterResult, _ value: Any?) {
         DispatchQueue.main.async { result(value) }
     }

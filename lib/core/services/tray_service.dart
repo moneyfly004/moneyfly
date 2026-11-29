@@ -7,11 +7,6 @@ import '../../l10n/app_strings.dart';
 import '../models/models.dart';
 import '../proxy/proxy_core.dart';
 
-/// 桌面系统托盘（macOS/Windows）：
-/// - 连接/断开（显示当前节点）
-/// - 模式快捷切换（智能/全局）
-/// - 国家/地区快速切换（前 8 个热门国家，点击切到该国最优/首个在线节点）
-/// - 显示窗口 / 退出
 class TrayService with TrayListener {
   TrayService._();
   static final TrayService instance = TrayService._();
@@ -32,10 +27,6 @@ class TrayService with TrayListener {
     ConnectionController.instance.addListener(_onStateChanged);
   }
 
-  /// 托盘图标路径（相对 assets）：
-  /// - Windows：tray_manager 底层用 LoadImage(IMAGE_ICON) 从文件加载，只支持
-  ///   .ico —— PNG 会加载失败返回 NULL，托盘图标表现为「一片空白」；
-  /// - macOS：插件把图标字节转 base64 交给 NSImage，PNG 可用。
   String _iconPath() =>
       Platform.isWindows ? 'assets/tray_icon.ico' : 'assets/moneyfly-logo.png';
 

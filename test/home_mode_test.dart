@@ -10,15 +10,6 @@ import 'package:moneyfly/core/proxy/tun_failure.dart';
 import 'package:moneyfly/core/services/settings_store.dart';
 import 'package:moneyfly/l10n/app_strings.dart';
 
-/// 首页三态（智能 / 全局 / TUN）与「TUN 需要提权」的行为约定。
-///
-/// 背景（2026-10-28 虚拟机实证）：Windows 非管理员开 TUN，mihomo 打一行
-///   `Start TUN listening error: configure tun interface: Access is denied.`
-/// 立刻退出，App 把失败报成「内核启动后立即退出 + 0xC0000005/杀毒拦截」，
-/// 用户根本不知道该提权。这里锁住三件事：
-///  1) 这类退出必须被归类成 TUN 权限失败（privilege），而不是「未知退出」；
-///  2) 首页三态的判定与设置键 tunMode 一一对应，TUN = force；
-///  3) 未提权时不允许切进 TUN（UI 层据此弹「以管理员身份重启」）。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 

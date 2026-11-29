@@ -4,16 +4,9 @@ import 'package:flutter/foundation.dart';
 import '../services/device_fingerprint.dart';
 import '../services/local_paths.dart';
 
-/// MoneyFly User-Agent + 设备信息头
-///
-/// UA 规范：`MoneyFly/<应用版本> (<操作系统特征串>)`
-///
-/// 额外通过 X-MF-* 自定义头向后端传递设备详情（型号/品牌/OS/类型），
-/// 即使 UA 被截断或解析不全，后端也能准确识别设备。
 class UserAgent {
   UserAgent._();
 
-  /// 设备详情头（resolve 后填充），由 ApiClient 拦截器注入每个请求
   static Map<String, String> deviceHeaders = {};
 
   static String build({required String version, String? osSection}) {
@@ -69,7 +62,6 @@ class UserAgent {
     }
   }
 
-  /// 采集设备详情（填充 deviceHeaders），resolve() 内部调用
   static Future<void> _collectDeviceHeaders() async {
     if (kIsWeb) return;
     try {
@@ -148,7 +140,6 @@ class UserAgent {
     } catch (_) {}
   }
 
-  /// 解析完整 UA + 设备详情头（启动时由 main() await 调用）
   static Future<String> resolve({required String version}) async {
     final os = await resolveOsSection();
     await _collectDeviceHeaders();

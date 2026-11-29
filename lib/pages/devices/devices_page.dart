@@ -17,18 +17,6 @@ import '../../widgets/mf_skeleton.dart';
 import '../../widgets/mf_empty.dart';
 import '../package/upgrade_devices_page.dart';
 
-/// 设备管理：列表（全量）/ 删除（踢下线）/ 备注编辑 / 在线状态。
-///
-/// 顶部常驻「升级设备数量」入口（无论是否超限都可点：客户可增加设备名额并
-/// 顺带延长到期时间）；设备在线状态以后端按最近活跃窗口计算的 online 为准
-/// （不再用只增不减的 is_active 显示「永久在线」）。
-///
-/// **删除按钮由后台开关决定**（`allow_delete_device`，随设备列表接口实时下发）：
-///   - 允许 → 每台设备显示「删除」（踢下线）；
-///   - 不允许 → 不渲染删除入口，改为「升级设备数量」按钮 + 顶部原因说明，
-///     引导用户升级名额去接新设备（后台 `DELETE /devices/:id` 同源拦截，
-///     客户端不显示入口是为了不给用户「点了才被 403 拒绝」的坏体验）。
-/// 开关字段缺失（旧后端）按不可删除处理，详见 `parseAllowDeleteDevice`。
 class DevicesPage extends StatefulWidget {
   const DevicesPage({super.key});
 
@@ -36,16 +24,6 @@ class DevicesPage extends StatefulWidget {
   State<DevicesPage> createState() => _DevicesPageState();
 }
 
-/// 设备列表里哪一条是「本机」。
-///
-/// 为什么重要：删除设备 = 踢下线，**删掉本机就等于把自己踢掉**（用户 2026-09-21
-/// 真实工单：到期后把设备全删了，续费一年仍然拿不到节点，因为本机已被移除）。
-/// 之前列表里不区分本机，用户根本不知道自己删的是正在用的这台。
-///
-/// 判定口径与后端识别设备的口径一致，**优先用硬件指纹**：
-///  ① 后端下发 `device_hw_fp`（= 本机上报的 `X-MF-Device-Fp`）时按它精确比对 ——
-///     同型号两台电脑的机型/品牌完全一样，只靠机型会把别人的机器误标成本机；
-///  ② 旧后端不发该字段、或本机读不到硬件指纹时，退回机型 + 品牌的启发式判断。
 bool isCurrentDeviceEntry(DeviceInfo d, Map<String, String> headers) {
   final fp = (headers['X-MF-Device-Fp'] ?? '').trim().toLowerCase();
   final dFp = d.deviceHwFp.trim().toLowerCase();
@@ -71,8 +49,6 @@ class _DevicesPageState extends State<DevicesPage> {
   int? _savingRemarkId;
   String? _error; // 加载失败原因（失败≠没设备：错误态与空态分流）
 
-  /// 是否允许删除设备（后台开关，随列表实时下发）。初值 false = 安全默认：
-  /// 首屏还没拿到响应时绝不会先闪一个删除按钮出来。
   bool _allowDelete = false;
 
   @override
@@ -81,10 +57,6 @@ class _DevicesPageState extends State<DevicesPage> {
     _load();
   }
 
-  /// 拉取列表。[spinner] = true 时整页转圈（首屏 / 用户主动刷新）；
-  /// 删除、改备注等 mutation 之后用 `spinner: false` 静默刷新：
-  /// 旧实现每次都把列表换成居中 CircularProgressIndicator → 操作一次整页闪白、
-  /// 滚动位置丢失、看着像卡死。
   Future<void> _load({bool spinner = true}) async {
     if (!mounted) return;
     setState(() {
@@ -185,7 +157,6 @@ class _DevicesPageState extends State<DevicesPage> {
     }
   }
 
-  /// 删设备后刷新账号状态 + 订阅节点（设备名额释放要立刻体现出来）
   Future<void> _refreshAccountAndSub() async {
     try {
       await AccountService.instance.refresh(force: true);
@@ -197,7 +168,6 @@ class _DevicesPageState extends State<DevicesPage> {
     }
   }
 
-  /// 编辑设备备注（输入框；可清空）
   Future<void> _editRemark(DeviceInfo device) async {
     final controller = TextEditingController(text: device.remark);
     final saved = await showDialog<String>(
@@ -245,10 +215,6 @@ class _DevicesPageState extends State<DevicesPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  /// 加载失败态（失败 ≠ 没设备）：带「重试」的空态。
-  /// 外层可滚动，后端原始错误再长也不会在 380×620 的最小窗口里顶破布局；
-  /// MFEmpty 的 hint 无法限行，所以这里把原文截断（不截断的话几十行错误会把
-  /// 「重试」按钮顶到屏幕外，用户连重试都点不到）。
   Widget _buildError() => LayoutBuilder(
         builder: (_, box) => SingleChildScrollView(
           child: ConstrainedBox(
@@ -265,7 +231,6 @@ class _DevicesPageState extends State<DevicesPage> {
         ),
       );
 
-  /// 错误原文（截断到一行能读完的长度，避免按钮被顶出可视区）
   String get _briefError {
     final e = _error ?? '';
     return e.length > 100 ? '${e.substring(0, 100)}…' : e;
@@ -317,14 +282,11 @@ class _DevicesPageState extends State<DevicesPage> {
     );
   }
 
-  /// 进入既有的「升级设备数量」页（顶部卡片与每台设备的按钮共用）
   void _openUpgradeDevices() {
     Navigator.of(context)
         .push(MaterialPageRoute(builder: (_) => const UpgradeDevicesPage()));
   }
 
-  /// 删除被后台关闭时的原因说明（未开启删除 → 设备卡片上只有「升级设备数量」）。
-  /// 明确写清「当前套餐不支持删除设备」+ 出路，避免用户以为软件出故障。
   Widget _buildDeleteDisabledNotice() => Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
@@ -348,8 +310,6 @@ class _DevicesPageState extends State<DevicesPage> {
         ),
       );
 
-  /// 常驻「升级设备数量」入口：无论是否超限都显示。
-  /// 副文案展示当前 已用/上限 + 到期时间（升级可顺带加时长）。
   Widget _buildUpgradeEntry() {
     final sub = AccountService.instance.sub;
     final used = sub?.currentDevices ?? 0;
@@ -551,16 +511,11 @@ class _DevicesPageState extends State<DevicesPage> {
     );
   }
 
-  /// 元信息一项：`键 值`。
-  /// 值必须有宽度上限 + 省略号：IPv6 / 长的地理位置串在 380 宽的最小窗口里
-  /// 无法换行也无法省略，会把整张卡片顶出 RenderFlex overflow（审计 P2）。
-  /// 状态文案：优先后端三档标签，缺失时回落在线/离线
   String _stateText(DeviceInfo d) {
     if (d.activityStateLabel.isNotEmpty) return d.activityStateLabel;
     return d.online ? AppStrings.t('online') : AppStrings.t('offline');
   }
 
-  /// 状态颜色：活跃=绿、近期用过=琥珀、离线=灰
   Color _stateColor(DeviceInfo d) {
     switch (d.activityState) {
       case 'active':
@@ -573,7 +528,6 @@ class _DevicesPageState extends State<DevicesPage> {
     return d.online ? MFColors.green : MFColors.txt3;
   }
 
-  /// 最后访问文案：绝对时间 +「X 前」；没有 last_seen 时用 last_access
   String _lastVisitText(DeviceInfo d) {
     final abs = d.lastSeen.isNotEmpty
         ? d.lastSeen

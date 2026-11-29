@@ -14,9 +14,6 @@ import '../../l10n/app_strings.dart';
 import '../../theme/app_theme.dart';
 import '../payment/payment_dialog.dart';
 
-/// 设备增量升级：设备超限时 +N 台（可选顺带 +M 天到期）。
-/// 调后端 POST /orders/upgrade-devices（preview_only 算价 → 下单 → 扫码支付），
-/// 支付成功后端对 device_limit 做加法、到期时间顺延，前端刷新展示。
 class UpgradeDevicesPage extends StatefulWidget {
   const UpgradeDevicesPage({super.key});
 
@@ -91,7 +88,6 @@ class _UpgradeDevicesPageState extends State<UpgradeDevicesPage> {
 
   SubscriptionInfo? get _sub => AccountService.instance.sub;
 
-  /// 推荐时长：剩余不足 45 天 → 推荐 +90 天（避免到期断连）；否则 0（仅加设备）
   int get _recommendedDays {
     final s = _sub;
     if (s == null) return 0;
@@ -488,8 +484,6 @@ class _UpgradeDevicesPageState extends State<UpgradeDevicesPage> {
   TextStyle _sectionStyle() => TextStyle(
       fontSize: 13, fontWeight: FontWeight.w700, color: MFColors.txt);
 
-  /// 首次加载（拉支付方式）期间的占位骨架：静态灰块镜像真实布局，与套餐页
-  /// package_page._buildSkeleton 同一风格（不做 shimmer 动画，低端机不掉帧）。
   Widget _buildSkeleton() {
     Widget block(double w, double h, {double r = 8}) => Container(
           width: w,
@@ -549,13 +543,6 @@ class _UpgradeDevicesPageState extends State<UpgradeDevicesPage> {
     );
   }
 
-  /// 时长/支付方式等选择 chip。
-  ///
-  /// 审计 P1/P2 三条一起修在这里：
-  ///  · 命中区 ≥40（旧实现是 36 高的裸 GestureDetector，触屏上不好点）；
-  ///  · 用 InkWell 给按压反馈（旧实现按下去毫无反应）；
-  ///  · **[onTap] == null 时必须看起来是禁用的** —— 旧实现里「仅设备」在订阅已
-  ///    过期时被禁用，但画得和可用态一模一样，点了没反应，用户以为按钮坏了。
   Widget _chip(String label, bool selected, VoidCallback? onTap,
       {bool recommended = false}) {
     final enabled = onTap != null;

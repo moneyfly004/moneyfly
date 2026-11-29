@@ -2,13 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moneyfly/core/services/subscribe_url_failover.dart';
 import 'package:moneyfly/core/services/subscription_service.dart';
 
-/// 客户实测（2026-10-18）：「登录后提示 网络服务端异常 拉不到新订阅」。
-///
-/// 两个真实缺陷：
-///  1. **401 被误判成网络异常**：令牌过期时客户端提示「网络服务端异常」，用户
-///     反复重试/重装/换网络都没用（唯一出路是重新登录）→ 必须单独分类；
-///  2. **慢但可用的订阅地址被短超时判死**：大订阅（300~500KB）在慢速移动网络上
-///     5s 下不来很正常，旧实现在「只有一个候选」时直接放弃 → 永远拉不到。
 const _token = 'token=abcdef0123456789';
 const _yaml = 'proxies:\n  - {name: ok, server: 198.51.100.10, port: 443, type: ss, password: pw, cipher: aes-128-gcm}\n';
 

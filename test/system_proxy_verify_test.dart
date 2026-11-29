@@ -27,14 +27,12 @@ const _winReg =
 Future<String> _scutil() async =>
     (await Process.run('scutil', ['--proxy'])).stdout as String;
 
-/// 读注册表：ProxyEnable 是否为 1
 Future<bool> _winProxyEnabled() async {
   final r = await Process.run('reg', ['query', _winReg, '/v', 'ProxyEnable'],
       runInShell: true);
   return r.exitCode == 0 && (r.stdout as String).contains('0x1');
 }
 
-/// 读注册表：ProxyServer 是否指向 127.0.0.1:port
 Future<bool> _winProxyPointsTo(int port) async {
   final r = await Process.run('reg', ['query', _winReg, '/v', 'ProxyServer'],
       runInShell: true);
@@ -56,14 +54,12 @@ const _localTestPort = 2080;
 Future<String> _proxySnapshot() async =>
     (await Process.run('scutil', ['--proxy'])).stdout as String;
 
-/// 基线是否为「别人的代理」正在生效
 bool _foreignProxyActive(String baseline) {
   if (!baseline.contains('HTTPEnable : 1')) return false;
   final m = RegExp(r'HTTPPort : (\d+)').firstMatch(baseline);
   return m != null && m.group(1) != '$_localTestPort';
 }
 
-/// 断言已恢复到基线状态（而不是硬编码「应当是关闭的」）
 void _expectRestoredToBaseline(String after, String baseline) {
   if (baseline.contains('HTTPEnable : 1')) {
     expect(after.contains('HTTPEnable : 1'), isTrue,
@@ -81,13 +77,6 @@ void _expectRestoredToBaseline(String after, String baseline) {
   expect(after.contains('SOCKSEnable : 0'), isTrue);
 }
 
-/// 测试前的跳过判定：返回跳过原因（null = 可以跑）
-///
-/// 两种情况都跳过（本用例会真改系统代理，硬跑只会得到假红）：
-///   1. 系统代理被**别的程序**接管（端口不是本程序的 2080）；
-///   2. 本机 2080/9090 上已有进程在监听 —— 说明**有 MoneyFly（或其它代理）实例
-///      正在运行**，它的保活/退出会与我们 apply/restore 互相覆盖。
-///      实测：开发机开着客户端时该用例必红，而 restore() 的行为其实是对的。
 Future<String?> _skipIfForeignProxy() async {
   final base = await _proxySnapshot();
   if (_foreignProxyActive(base)) {

@@ -5,9 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:moneyfly/widgets/traffic_chart.dart';
 
-/// 用户要求：速率图要是**一张卡片里两条不同颜色的曲线**（上行/下行），
-/// 而不是"上行一张卡、下行一张卡"。这里把"两条曲线真的都画出来了"钉住：
-/// 直接渲染成位图，检查两种颜色的像素都存在。
 const _upColor = Color(0xFF3B82F6); // 蓝
 const _downColor = Color(0xFF22C55E); // 绿
 

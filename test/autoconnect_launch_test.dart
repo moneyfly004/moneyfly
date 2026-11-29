@@ -45,16 +45,10 @@ import 'package:moneyfly/main.dart';
 import 'package:moneyfly/pages/home/home_page.dart';
 import 'package:moneyfly/theme/app_theme.dart';
 
-/// 记录型内核桩：`start()` 被调用 = `connect()` 真的推进到了启动内核。
-///
-/// start() 故意抛错（真机这里会因「内核二进制缺失/端口冲突」等失败），
-/// 好处是 connect() 立刻走失败分支：不会进入 connected 后的出口国家实测
-/// （真实网络请求）与后台定时测速，测试因此既快又确定、零外部依赖。
 class _FakeKernel implements ProxyCore {
   final List<Map<String, dynamic>> startCalls = [];
   int stopCalls = 0;
 
-  /// 记下本次配置，便于断言「连的是哪个节点/哪个模式」
   Map<String, dynamic>? get lastConfig =>
       startCalls.isEmpty ? null : startCalls.last;
 
@@ -122,7 +116,6 @@ Map<String, dynamic> _subInfo() => {
       'status': 'active',
     };
 
-/// 能被解析出的最小 Clash 订阅（两个合成占位节点，绝不含真实节点信息）
 const _clashYaml = '''
 proxies:
   - {name: 测试节点A, type: ss, server: 203.0.113.10, port: 8388, cipher: aes-128-gcm, password: pw}
@@ -142,14 +135,11 @@ ProxyNode _node(String tag) => ProxyNode(
       raw: const {},
     );
 
-/// 记录型假后端：所有请求本地应答，绝不联网
 class _FakeBackend implements HttpClientAdapter {
   final List<String> calls = [];
 
-  /// true 时所有请求都失败（模拟断网）
   bool offline = false;
 
-  /// 订阅接口返回的节点 YAML（可换成空订阅）
   String yaml = _clashYaml;
 
   @override
@@ -197,7 +187,6 @@ void main() {
   final conn = ConnectionController.instance;
   late _FakeKernel kernel;
 
-  /// 每个用例都从「干净的一次启动」开始：门闩复位 + 清空节点
   Future<void> freshLaunch() async {
     await conn.resetForLogout();
     conn.error = null;
@@ -378,13 +367,6 @@ void main() {
       } catch (_) {}
     });
 
-    /// 渲染首页并等「首屏异步链」跑完（拉订阅 → 解析 isolate → 装载节点 → 自动连接）。
-    ///
-    /// 不用固定等待时间：这条链路要跨 isolate 解析 + 假后端多轮请求，CI 上
-    /// （尤其 Windows runner 多文件并行、CPU 抢占时）偶尔跑不完，会让"无磁盘缓存"
-    /// 的用例偶发失败（v2.2.29 的发布就卡在这两条：nodes=0）。
-    /// 改成**轮询到状态稳定**、上限 3s：快机器立刻返回，慢机器也不会假失败；
-    /// 状态始终不成立时依旧如实失败（不是把断言放宽）。
     Future<void> pumpHome(WidgetTester tester) async {
       // 稳定 = 线路已装载 **且** 连接动作已真正发起（内核 start 被调用）或已给出错误。
       //

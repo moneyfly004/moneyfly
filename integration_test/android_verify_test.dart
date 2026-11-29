@@ -35,8 +35,6 @@ Future<void> _waitFor(
   }
 }
 
-/// 真实网络探针：走系统默认路由（也就是 VPN 隧道）访问线上面板。
-/// 返回 "ok:<状态码>" 或 "err:<原因>"。
 Future<String> _probe(String tag) async {
   final dio = Dio(BaseOptions(
     connectTimeout: const Duration(seconds: 15),

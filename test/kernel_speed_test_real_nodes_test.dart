@@ -31,7 +31,6 @@ import 'package:moneyfly/core/services/subscription_service.dart';
 final _cache = File('${Platform.environment['HOME']}/Library/Application Support/'
     'top.moneyfly.app/subscription_cache.json');
 
-/// 每类协议最多取几个（控制对远端节点的压力：默认总量 ≤ 12）
 const _perType = 4;
 const _maxTotal = 12;
 

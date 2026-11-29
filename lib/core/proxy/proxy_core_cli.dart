@@ -16,42 +16,21 @@ import '../services/app_log.dart';
 import '../services/kernel_log.dart';
 import '../services/local_paths.dart';
 
-/// mihomo CLI 子进程 + 本地 Clash API（macOS / Windows / Linux）
-///
-/// 连接 = 写 config.yaml → 启动 `mihomo -d <workDir>` → 轮询 Clash API 就绪；
-/// 切模式/切节点走 Clash API 热更新，不重启内核不断网；
-/// 流量统计 1s 拉一次 /traffic（仅连接时，断开即停）。
-///
-/// 内核二进制位置（CI 打包进安装包；本地开发用 tool/fetch_mihomo.sh 获取）：
-///   macOS    `App.app/Contents/MacOS/mihomo`
-///   Windows  `exe 同目录/mihomo.exe`
-///   可用环境变量 MONEYFLY_MIHOMO 覆盖（开发调试用）。
 class ProxyCoreCli extends ProxyCore {
 
-  /// 是否由 app 管理系统代理（连接时设置、断开时恢复）。
-  /// 集成测试置 false，避免改动真实系统代理。
   static bool manageSystemProxy = true;
 
-  /// 内核工作目录（config.yaml + 离线 geo 数据 country.mmdb/geosite.dat 落盘处；
-  /// mihomo -d 以此为 homeDir，默认文件名直接加载 geo）
   static final String workDir = '${Directory.systemTemp.path}/moneyfly_core';
   static const _readyTimeout = Duration(seconds: 10);
 
-  /// 内核日志实时流（广播）：_onLog 收到的每行都推送，
-  /// 「内核日志」实时页订阅展示
   static final StreamController<String> kernelLogStream =
       StreamController<String>.broadcast();
 
-  /// 最近内核日志快照（实时页初始历史用，环形保留末尾 ~200 行）
   static List<String> logTailSnapshot() =>
       List.unmodifiable(_lastCoreLogs);
 
-  /// 当前智能(rule)/全局(global)状态 —— 决定热切节点时打 select 组还是 GLOBAL 组。
-  /// 启动时从配置 mode 字段同步；switchMode 时更新。
   bool _smartMode = true;
 
-  /// 最近一次成功切换/选中的节点 tag（切全局模式时把 GLOBAL 组指过来，
-  /// 避免全局模式仍走内核默认第一节点导致线路跳变）
   String? _lastNodeTag;
 
   final Dio _api = Dio(BaseOptions(
@@ -62,47 +41,30 @@ class ProxyCoreCli extends ProxyCore {
 
   Process? _proc;
 
-  /// 启动流程进行中标志。`start()` 从第一行到 `Process.start` 之间有 5 个 await，
-  /// 期间 `_proc` 仍是 null —— 只检查 `_proc` 会让并发 `start()` 双双通过守卫
-  /// （双开内核 → `_proc` 被覆盖 → 失去跟踪的那个成为清不掉的孤儿）。
   bool _starting = false;
   bool _intentionalStop = false;
 
-  /// 本次内核是否通过 `sudo -n` 以 root 启动（macOS TUN 专用，见 MacTunHelper）
   bool _launchedViaSudo = false;
 
-  /// 内核工作目录（sudo 启动时用于兜底 pkill）
   String? _kernelDir;
 
-  /// 本次启动是否已经就「TUN 起不来」报过一次日志（避免就绪轮询里刷屏）
   bool _tunFailureLogged = false;
 
-  /// 内核日志里第一条「真致命」TUN 行 + 紧随其后的上下文（供分类）
   final List<String> _tunFatalContext = [];
 
-  /// 出现过「像 TUN 出错」但无法确认的行（见 looksLikeTunTrouble）
   bool _tunSuspectSeen = false;
   String? _lastError;
   String? _configPath;
 
-  /// 本机 mixed 入站端口（设置页可改；随配置传入，默认 2080）。
-  /// 系统代理的 apply/保活/探测全部指向该端口。
   int _localPort = SystemProxyManager.defaultPort;
 
-  /// Clash API 管理端口（设置页可改；随配置传入，默认 9090）
   int _clashApiPort = 9090;
 
-  /// 系统代理保活定时器：连接期间周期检查，被系统/外部关掉就重新开启。
-  /// 目标：只要内核在跑，系统代理就保持指向本地端口，直到断开/退出。
-  /// 20s 一次：探测是子进程(reg query / networksetup)，过密会累积进程创建
-  /// 开销(macOS 每轮服务数×3 并行)；20s 内恢复被外部关闭的代理已足够快。
   Timer? _proxyKeepAlive;
   static const _proxyKeepAliveInterval = Duration(seconds: 20);
 
-  /// 进程异常退出（非主动断开）→ 控制器触发自动重连
   VoidCallback? _onUnexpectedExit;
 
-  /// 实时速率回调（MB/s），1s 一次，仅连接期间
   void Function(double upMbps, double downMbps)? _onTraffic;
 
   @override
@@ -121,31 +83,22 @@ class ProxyCoreCli extends ProxyCore {
   CancelToken? _trafficCancel;
   final List<int> _trafficBuf = [];
 
-  /// 最近内核日志（错误排查用，环形保留末尾 ~40 行）
   final List<String> _logTail = [];
   static const _logKeep = 40;
-  /// 进程级内核日志环形缓冲（日志实时页跨实例读取；上限 200 行）
   static final List<String> _lastCoreLogs = [];
   static const _coreLogKeep = 200;
 
   @override
   bool get isRunning => _proc != null;
 
-  /// 回前台存活校验：桌面端内核是子进程，进程在即存活。
   @override
   Future<bool> checkAlive() async => isRunning;
 
   @override
   String? get lastError => _lastError;
 
-  /// 定位 mihomo 可执行文件（优先级：测试注入 → 用户切换/更新的副本
-  /// [KernelManager.userActivePath] → 安装内置）。
-  /// 用户副本放在应用支持目录，任意安装目录(含只读的 Program Files)都可用。
   Future<String> resolveBinary() => resolveKernelBinary();
 
-  /// [resolveBinary] 的静态形式：测速专用内核（[SpeedProbeKernel]）也要用同一份
-  /// 定位逻辑，否则会出现「连接能找到内核、测速找不到」这种只在部分安装方式下
-  /// 复现的诡异故障（Program Files 只读、用户内核副本、测试注入三处任一不同）。
   static Future<String> resolveKernelBinary() async {
     final override = Platform.environment['MONEYFLY_MIHOMO'];
     if (override != null && override.isNotEmpty && File(override).existsSync()) {
@@ -177,24 +130,6 @@ class ProxyCoreCli extends ProxyCore {
 
   bool _tunForceMode = false;
 
-  /// 清理指向本项目工作目录的「僵尸 mihomo 进程」。
-  ///
-  /// 场景：App 被强杀/崩溃/异常退出时，内核子进程(mihomo -d workDir)可能
-  /// 残留，继续占用 9090/2080 与 cache.db 锁 —— 再次启动时新内核
-  /// bind 失败("address already in use")+ "[CacheFile] can't open cache
-  /// file: timeout"，表现为「退出后重开连不上」。
-  /// 只匹配命令行含 moneyfly_core 的 mihomo，不会误杀其它 Clash 类软件。
-  ///
-  /// **只收真孤儿**（[isStaleKernelCandidate]）：父进程还活着的内核一律不动。
-  /// 旧实现无条件 kill 所有匹配进程，多开/双实例时会把**另一个实例正在用的活内核**
-  /// 杀掉（2026-09-14 日志里的 `KERNEL process exited unexpectedly, code=-1`：
-  /// PowerShell 的 `Stop-Process -Force` 终止码正是 -1），随后因为
-  /// autoReconnect 默认关闭而不再恢复，用户看到的是「好好的突然断线」。
-  /// [livePid] 额外豁免本实例当前跟踪的内核 pid。
-  ///
-  /// [tag] 是命令行里用于识别「本 App 的内核」的工作目录片段：连接内核用
-  /// [_workDirTag]，测速专用内核用 [SpeedProbeKernel.workDirTag]。两者分开收，
-  /// 因为 App 启动时只应清理连接内核（探测内核由它自己按空闲超时退出）。
   static Future<void> killStaleKernels({int? livePid, String? tag}) async {
     final t = tag ?? _workDirTag;
     try {
@@ -206,13 +141,6 @@ class ProxyCoreCli extends ProxyCore {
     } catch (_) {}
   }
 
-  /// 残留内核判定（纯函数，便于单测）。
-  ///
-  /// 判据是**父进程是否还是本 App**：
-  /// - 父进程已消失 → 真孤儿（上次 App 被强杀留下的），可收；
-  /// - 父进程是活着的 MoneyFly → 那是**别的实例正在使用的内核**，绝不能杀；
-  /// - 父进程活着但不是 MoneyFly（PID 被复用的极端情况）→ 按残留处理，
-  ///   否则端口/cache 锁永远解不开，连接一直 bind 失败。
   @visibleForTesting
   static bool isStaleKernelCandidate({
     required int pid,
@@ -228,14 +156,8 @@ class ProxyCoreCli extends ProxyCore {
     return !parentIsApp; // 父进程活着：是 App → 别动，不是 App → PID 复用
   }
 
-  /// 进程命令行里出现这个片段即认定为「本 App 的内核」（workDir 名）。
   static const _workDirTag = 'moneyfly_core';
 
-  /// Windows：用一次 PowerShell 列出候选内核及其父进程信息，再由 Dart 决策，
-  /// 只对判定为孤儿的 pid 逐个 `Stop-Process -Force`。
-  ///
-  /// 决策放在 Dart（而非整段写在 PowerShell 里）是为了可单测，也避免
-  /// 「一个 Where-Object 写错就把活内核全杀了」这类无法回归的脚本 bug。
   static Future<void> _reapStaleKernelsWindows(int? livePid, String tag) async {
     // 原始字符串 + 运行期替换 tag：`$($_.ParentProcessId)`、`$p`、`$_` 必须原样
     // 交给 PowerShell，绝不能被 Dart 插值（`$p` 会被当成 Dart 变量直接编译报错）。
@@ -280,8 +202,6 @@ class ProxyCoreCli extends ProxyCore {
     }
   }
 
-  /// macOS / Linux：同一份 `ps` 快照里既有候选内核，也有它们父进程的命令行 ——
-  /// 父进程是否存活、是否是本 App 都从这一份快照读，不再额外探测（少两次 fork）。
   static Future<void> _reapStaleKernelsPosix(int? livePid, String tag) async {
     final r = await Process.run('ps', ['-axo', 'pid,ppid,command'],
         environment: {'PATH': Platform.environment['PATH'] ?? ''});
@@ -334,7 +254,6 @@ class ProxyCoreCli extends ProxyCore {
     }
   }
 
-  /// 实际启动流程（由 [start] 在 `_starting` 互斥保护下调用）
   Future<void> _startKernel(Map<String, dynamic> config) async {
     _intentionalStop = false;
     _lastError = null;
@@ -494,8 +413,6 @@ class ProxyCoreCli extends ProxyCore {
         : '内核启动超时（${_readyTimeout.inSeconds}s）。日志：${_tail()}$_winKernelHint');
   }
 
-  /// 本地端口探活：内核是否真的在 [port] 上监听。
-  /// 比 Clash API 的 200 更接近「系统代理指向它能上网」这一实际语义。
   static Future<bool> _portListening(int port) async {
     if (port < 1 || port > 65535) return false;
     try {
@@ -508,12 +425,6 @@ class ProxyCoreCli extends ProxyCore {
     }
   }
 
-  /// Windows 附加引导：内核进程启动即退出时给出排障方向。
-  /// - 退出码 0xC0000005(访问违例)/0xC000001D(非法指令)：通常是 CPU 过老
-  ///   跑不了新版内核(官方 amd64 按新指令集编译) —— 已默认改用官方
-  ///   compatible 版,仍出现可到「设置 → 内核管理」手动更新为兼容内核;
-  /// - 无任何日志输出且反复被终止：多为杀毒软件/Windows 安全中心拦截
-  ///   mihomo.exe,请把 MoneyFly 安装目录加入白名单
   String get _winKernelHint => Platform.isWindows
       ? '。提示：若退出码为 0xC0000005/0xC000001D 多为 CPU 过老与新版内核不兼容'
           '(可到设置→内核管理更新兼容内核)；若反复「无日志即退出」多为杀毒软件/'
@@ -581,7 +492,6 @@ class ProxyCoreCli extends ProxyCore {
     }
   }
 
-  /// 启动系统代理保活：每 20s 检查一次，被关/被改走则立即重新指向本地端口
   bool _keepAliveInFlight = false;
 
   void _startProxyKeepAlive() {
@@ -683,9 +593,6 @@ class ProxyCoreCli extends ProxyCore {
     }
   }
 
-  /// TUN 失败**边收边判**：就绪时再回头扫 `_logTail` 会漏 —— 缓冲区只有 40 行
-  /// 且日志级别可调成 debug，启动瞬间几十行 debug 足以把致命行挤出去（一旦漏判，
-  /// force 模式就是「显示已连接、零流量、零报错」）。收到即判定，与缓冲区无关。
   void _trackTunLog(String line) {
     if (_tunFatalContext.isNotEmpty) {
       // 已在收集致命行之后的上下文（OS 错误常另起一行），最多留 8 行
@@ -701,7 +608,6 @@ class ProxyCoreCli extends ProxyCore {
 
   String _tail() => _logTail.isEmpty ? '（无输出）' : _logTail.join(' | ');
 
-  /// 进程退出监视：主动 stop 之外的退出 → 先留现场（崩溃快照），再通知控制器自愈
   Future<void> _watchProcess() async {
     final p = _proc;
     if (p == null) return;
@@ -725,9 +631,6 @@ class ProxyCoreCli extends ProxyCore {
     }
   }
 
-  /// 流量统计：mihomo 的 /traffic 是持续流（每秒推送一行
-  /// {"up":Δ,"down":Δ}，单位字节/秒），流式解析直接换算 MB/s 回调。
-  /// 断开/出错后重连流，直到内核停止。
   void _startStatsTimer() {
     _trafficCancel?.cancel();
     _trafficCancel = CancelToken();

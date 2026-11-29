@@ -7,11 +7,6 @@ import '../../l10n/app_strings.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/mf_row.dart';
 
-/// 分流数据管理页（国家 IP 库 country.mmdb / 分流规则 geosite.dat）。
-///
-/// 说明：两份数据随 App 构建时内置（安装包自带最新版），启动/连接全程从
-/// 本地读取、零联网；本页提供「手动检查更新」——显式从官方源下载最新版
-/// 存为本地副本，下次连接内核即用副本（优先级高于内置）。
 class GeoUpdatePage extends StatefulWidget {
   const GeoUpdatePage({super.key});
 
@@ -179,7 +174,6 @@ class _GeoUpdatePageState extends State<GeoUpdatePage> {
     );
   }
 
-  /// 统一行组件（原实现固定 height: 52，且「值」没有宽度上限和省略号，最易溢出）
   Widget _row({
     required String icon,
     required String title,

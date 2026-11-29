@@ -13,12 +13,6 @@ import 'package:moneyfly/main.dart';
 import 'package:moneyfly/pages/devices/devices_page.dart';
 import 'package:moneyfly/theme/app_theme.dart';
 
-/// 设备管理页的删除入口必须**只由后台开关决定**（用户明确要求）：
-///   开关关闭（allow_delete_device=false）→ 页面上只有「升级设备数量」，没有任何删除入口；
-///   开关打开（allow_delete_device=true）→ 每台设备都可删除（移除/踢下线）。
-///
-/// 开关随 `/subscriptions/devices` 每次请求实时下发（不是前端缓存），
-/// 所以这里直接按接口返回的两种取值渲染页面来验证。
 
 Map<String, dynamic> _env(dynamic data) =>
     {'success': true, 'code': 0, 'message': '', 'data': data};

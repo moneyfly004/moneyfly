@@ -16,10 +16,6 @@ import 'package:moneyfly/main.dart';
 import 'package:moneyfly/pages/home/home_page.dart';
 import 'package:moneyfly/theme/app_theme.dart';
 
-/// 用户反馈：主页每次订阅更新时卡片会移动位置；连接一会儿后国家切换卡片才
-/// 临时出现在下方。要求：位置固定、不临时生成卡片、一屏能看到所有卡片。
-///
-/// 这条用例直接量"卡片纵坐标"：数据到位前后，各卡的 top 必须一致。
 
 Map<String, dynamic> _env(dynamic data) =>
     {'success': true, 'code': 0, 'message': '', 'data': data};
@@ -35,7 +31,6 @@ Map<String, dynamic> _subInfo() => {
       'status': 'active',
     };
 
-/// 订阅内容：nodes 个可用节点（国家码 HK/JP），0 个时是空订阅
 String _clashYaml(int nodes) {
   final buf = StringBuffer('proxies:\n');
   for (var i = 0; i < nodes; i++) {
@@ -45,7 +40,6 @@ String _clashYaml(int nodes) {
   return buf.toString();
 }
 
-/// 记录型假后端：所有请求本地应答，绝不联网
 class _FakeBackend implements HttpClientAdapter {
   _FakeBackend(this.nodes);
   final int nodes;

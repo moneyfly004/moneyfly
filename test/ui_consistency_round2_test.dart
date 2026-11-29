@@ -86,7 +86,6 @@ Future<void> _unmount(WidgetTester tester) async {
   await tester.pump();
 }
 
-/// 某个可见控件的实际命中区（≥40 才算合格）
 double _hitHeight(WidgetTester tester, Finder f) => tester.getSize(f).height;
 
 void main() {

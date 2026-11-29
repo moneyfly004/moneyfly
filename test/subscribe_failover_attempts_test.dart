@@ -2,10 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:moneyfly/core/services/subscribe_url_failover.dart';
 
-/// 客户 henry11 真实情形：面板下发的 5~6 个订阅域名里，只有**最后一个**
-/// （Cloudflare 前置的那个）在其网络可达。此前候选按实测测速重排 + 上限 6 个，
-/// 可用域名可能被排到上限之外、永远轮不到 → 客户端静默放弃（表现为"无法拉取订阅"）。
-/// 这条用例钉住：前面的域名全部失败时，仍会继续试到能用的那个。
 const _yaml = '''
 proxies:
   - {name: ok, server: 198.51.100.10, port: 443, type: ss, password: pw, cipher: aes-128-gcm}

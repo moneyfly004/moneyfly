@@ -17,7 +17,6 @@ import 'package:moneyfly/pages/notifications/notifications_page.dart';
 import 'package:moneyfly/pages/orders/orders_page.dart';
 import 'package:moneyfly/theme/app_theme.dart';
 
-/// 信封包装（与后端一致）
 Map<String, dynamic> env(dynamic data) => {
       'success': true,
       'code': 0,
@@ -33,7 +32,6 @@ Dio mockDio(void Function(DioAdapter adapter) routes) {
   return dio;
 }
 
-/// 在真实异步区构建页面并等待 mock 请求完成
 Future<void> pumpPage(WidgetTester tester, Widget page) async {
   await tester.runAsync(() async {
     await tester.pumpWidget(page);
@@ -43,7 +41,6 @@ Future<void> pumpPage(WidgetTester tester, Widget page) async {
   await tester.pump();
 }
 
-/// 点击后等待异步刷新完成（tap 在真实异步区内执行）
 Future<void> tapSettle(WidgetTester tester, Finder finder) async {
   await tester.runAsync(() async {
     await tester.tap(finder);

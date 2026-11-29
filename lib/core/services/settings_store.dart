@@ -7,44 +7,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/serial_executor.dart';
 import 'speed_test_mode.dart';
 
-/// 设置持久化（shared_preferences，JSON 序列化）。
-///
-/// 写路径收敛到本类：所有「读-改-写」必须走 [update]，落盘经全局串行队列，
-/// 杜绝多写者并发 load→save 交错导致丢字段/旧快照覆盖（曾出现:设置页整份
-/// 旧快照回写把其它模块刚写入的 lastSelectedTag 覆盖掉）。
-/// 读 [load] 直读(带默认值合并)；直接 [save] 也入队保证落盘顺序。
 class SettingsStore {
   SettingsStore._();
   static final SettingsStore instance = SettingsStore._();
   static const _p = 'moneyfly_settings_v1';
 
-  /// 设置快照版本（「默认值变更」的一次性迁移依据）。
-  /// 老快照没有这个 key → 视为 1；读取时按版本跑迁移，写回自动带当前版本。
-  /// - 1（隐含）：测速方式默认 = TCP 测速
-  /// - 2：测速方式默认 = **内核测速**（见 [_migrateSpeedTestModeToKernel]）
   static const schemaVersion = 2;
 
-  /// 默认测速探测地址：**必须 HTTPS**。
   static const defaultTestUrl = 'https://www.gstatic.com/generate_204';
 
-  /// 遗留默认测速地址（2.1.x 用的是 http 版）。它是「整份设置持久化」的字段，
-  /// 老用户升级后会一直沿用存下来的 http，所以必须显式迁移：
-  /// - 明文 HTTP 会被运营商/代理提供商劫持；
-  /// - 内核测速对同一地址连发两次请求，明文下极易被判定失败，日志满屏
-  ///   `failed to get the second response from http://...`（内核自己都会警告
-  ///   「建议改用 HTTPS」），并让在线节点被误判成掉线。
   static const legacyHttpTestUrl = 'http://www.gstatic.com/generate_204';
 
-  /// 全局串行写队列：save/update 依次执行，避免并发交错
   static SerialExecutor _writeQueue = SerialExecutor();
 
-  /// 测试用：丢弃写队列状态。
-  ///
-  /// 为什么需要：写队列是**进程级单例**，任务只在 `_tail` 上串行链式执行。
-  /// widget 测试跑在各自的假异步 zone 里，某个用例结束（zone 被拆掉）时若队列里
-  /// 还有一个没跑完的任务，`_tail` 就成了永远不会完成的 future —— 之后所有
-  /// `save/update` 都会静默排在它后面、永远不执行。表现是「单个用例跑过、整个
-  /// 文件一起跑就失败」（值没落盘）。测试在 setUp 里调用本方法即可隔离。
   @visibleForTesting
   static void resetForTest() {
     _writeQueue = SerialExecutor();
@@ -135,16 +110,6 @@ class SettingsStore {
     return _defaults();
   }
 
-  /// 旧默认值迁移：`speedTestMode: 'tcp'` → 内核测速。
-  ///
-  /// 为什么需要：`tcp` 曾经是**我们写进去的默认值**（不是用户的选择）。后台
-  /// 数据显示老用户快照里几乎都有它 —— 只改默认值等于「默认改了但没人感知」，
-  /// 「所有节点延迟都是假的」这个老问题会原样保留（TCP 只探测服务器端口，
-  /// 端口开着就报一个很漂亮的延迟，实际连不通）。
-  ///
-  /// 判据：快照里**没有** [schemaVersion]（= 旧版本写的）→ 里面的 'tcp' 是旧默认
-  /// 值，一并升级。已带版本号的快照（用户升级后自己选过 TCP 会写回版本号）
-  /// 一律不动 —— 尊重显式选择。
   static Map<String, dynamic> _migrateSpeedTestModeToKernel(
     Map<String, dynamic> s, {
     required Object? rawVersion,
@@ -162,9 +127,6 @@ class SettingsStore {
     return s;
   }
 
-  /// 兼容遗留的明文测速地址（见 [legacyHttpTestUrl]）。
-  /// 只在「值恰好等于旧默认值」时迁移 —— 用户自己填的任意地址（含自建 http
-  /// 探测端点）一律不动，避免把有意的配置悄悄改掉。
   static Map<String, dynamic> _migrateLegacyTestUrl(Map<String, dynamic> s) {
     final u = s['testUrl']?.toString().trim() ?? '';
     if (u == legacyHttpTestUrl) {
@@ -173,10 +135,6 @@ class SettingsStore {
     return s;
   }
 
-  /// 兼容遗留单值键 `dns`：多 DNS 列表功能上线后，`dns` 只在
-  /// `dnsNameservers` 为空时才生效，而默认值恒为非空列表 → 老用户自定义过的
-  /// `dns`（如 1.1.1.1）会被静默压掉、设置页也不展示。
-  /// 读取时做一次等价映射：列表仍等于默认值时，用 `dns` 替换首项。
   static Map<String, dynamic> _migrateLegacyDns(Map<String, dynamic> s) {
     const defaultDns = '223.5.5.5';
     const defaultList = ['223.5.5.5', '119.29.29.29'];
@@ -193,7 +151,6 @@ class SettingsStore {
     return s;
   }
 
-  /// 直接整体保存(整份快照,一般仅「恢复默认」用)；入队保证落盘顺序
   Future<void> save(Map<String, dynamic> settings) {
     return _enqueue(() async {
       final prefs = await SharedPreferences.getInstance();
@@ -201,8 +158,6 @@ class SettingsStore {
     });
   }
 
-  /// 原子「读-改-写」：所有写方都应走这里(在最新值上改一个/几个键再保存)，
-  /// 与其它写方串行,杜绝旧快照覆盖/丢字段
   Future<void> update(void Function(Map<String, dynamic> current) mutate) {
     return _enqueue(() async {
       final s = await load();
@@ -212,7 +167,6 @@ class SettingsStore {
     });
   }
 
-  /// 清空用户设置回默认（保留 defaults 语义）
   Future<void> reset() => update((s) => s.clear());
 
   static Future<void> _enqueue(Future<void> Function() job) => _writeQueue.run(job);

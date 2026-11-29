@@ -10,12 +10,8 @@ import '../../core/services/app_log.dart';
 import '../../l10n/app_strings.dart';
 import '../../theme/app_theme.dart';
 
-/// 内核日志的四个显示档位（由 mihomo 的 debug/info/warning/error/silent 归并而来）。
 enum _LogBucket { all, info, warn, error }
 
-/// 日志中心：两个 Tab
-/// - 内核日志（实时）：mihomo 引擎输出 —— 引擎级排障（连不上/打不开网页）
-/// - 运行日志：App 自身记录 —— 应用流程排障（没自动连/订阅没更新等）
 class LogCenterPage extends StatelessWidget {
   const LogCenterPage({super.key});
 
@@ -52,11 +48,6 @@ class LogCenterPage extends StatelessWidget {
   }
 }
 
-/// 清空日志的确认弹窗 —— **两个 Tab 共用同一份实现**。
-///
-/// 旧实现里 App 日志 tab 有确认框，内核日志 tab 却是
-/// `onPressed: () => setState(_lines.clear)`：一次误点就把内核现场日志清光，
-/// 而那正是客服排障最需要的东西（且页面每 1.2s 只增量拉取，清掉就再也回不来）。
 Future<bool> _confirmClearLog(BuildContext context, String message) async {
   final ok = await showDialog<bool>(
     context: context,
@@ -105,13 +96,6 @@ class _KernelLogTabState extends State<_KernelLogTab>
   StreamSubscription<String>? _streamSub;
   Timer? _pollTimer;
 
-  /// 合并后的四档显示级别（按信息量归并 mihomo 的 debug/info/warning/error/silent）。
-  ///
-  /// 旧实现把 5 个级别原样铺成 chip，并按「>= 级别」累积过滤，导致两个真机问题：
-  /// 1. 正常运行时几乎没有 debug 行，debug 与 info 两档看到的内容完全一样；
-  /// 2. `level=fatal`（如 YAML 配置解析失败）被 `_levelRank` 归成 info，于是
-  ///    真正的错误行在「警告/错误」档下反而**消失**，看起来就是warning/error空白。
-  /// 现在归并成四档并显示行数：全部 / 信息(debug+info) / 警告 / 错误(error+fatal+panic)。
   _LogBucket _bucket = _LogBucket.all;
 
   static const _buckets = [
@@ -157,11 +141,6 @@ class _KernelLogTabState extends State<_KernelLogTab>
     super.dispose();
   }
 
-  /// Android 轮询：拉「增量」日志。
-  ///
-  /// 原生侧只回传自上次读取以来新增的完整行（首次/重进页面先回放最近若干行基线），
-  /// 并用 hasMore 告知本批是否截断 —— 截断时立即续读（每轮最多 8 片）尽量追平；
-  /// 整帧累计的所有增量行在末尾合并成一次 setState 追加，避免逐行刷新越拉越卡。
   Future<void> _pollAndroid() async {
     if (_pollBusy) return;
     _pollBusy = true;
@@ -191,7 +170,6 @@ class _KernelLogTabState extends State<_KernelLogTab>
     }
   }
 
-  /// 一批行（可能跨多个 drain 轮次合并）一次性追加并 setState，同时保留行数上限
   void _appendLines(List<String> lines) {
     if (!mounted || lines.isEmpty) return;
     setState(() {
@@ -200,7 +178,6 @@ class _KernelLogTabState extends State<_KernelLogTab>
     });
   }
 
-  /// 内核日志行按级别着色:debug=灰蓝 info=正文 warning=琥珀 error=红
   Color _lineColor(String line) {
     final l = line.toLowerCase();
     if (l.contains('level=error') ||
@@ -232,10 +209,6 @@ class _KernelLogTabState extends State<_KernelLogTab>
     }
   }
 
-  /// 切换显示档位，并把对应级别同步给内核输出：
-  /// 「全部/信息」要持续产生 info 行 → info；「警告」→ warning；「错误」→ error。
-  /// 这样档位既能过滤已收集的行，也决定后续内核吐什么级别，避免切到高级别后
-  /// 仍被 debug 噪声刷屏。
   Future<void> _setBucket(_LogBucket b) async {
     setState(() => _bucket = b);
     final conn = ConnectionController.instance;
@@ -270,7 +243,6 @@ class _KernelLogTabState extends State<_KernelLogTab>
     _LogBucket.error => 'log_bucket_error',
   };
 
-  /// 清空内核日志：与 App 日志 tab 一样**先确认**再清
   Future<void> _clear() async {
     final ok = await _confirmClearLog(
       context,
@@ -280,8 +252,6 @@ class _KernelLogTabState extends State<_KernelLogTab>
     setState(_lines.clear);
   }
 
-  /// 合并后的档位 chip：整块 40 高命中区 + InkWell 按压反馈，并显示该档行数。
-  /// 行数让「空档」一眼可见（旧设计下 warning/error/silent 常年空白却看不出原因）。
   Widget _bucketChip(_LogBucket b) {
     final active = _bucket == b;
     final radius = BorderRadius.circular(8);
@@ -465,10 +435,6 @@ class _KernelLogTabState extends State<_KernelLogTab>
     );
   }
 
-  /// 级别数值：越大越严重。**fatal/panic/critical 必须归到 error 档** ——
-  /// 旧实现漏了它们，落到 default 被当成 info，于是 YAML 解析失败这类
-  /// `level=fatal` 的错误行只在 debug/info 档出现、在 warning/error 档消失，
-  /// 正是真机反馈「warning/error 空白」的直接原因。
   static int _levelRank(String level) {
     switch (level.toLowerCase()) {
       case 'debug':
@@ -489,13 +455,11 @@ class _KernelLogTabState extends State<_KernelLogTab>
     }
   }
 
-  /// 从 mihomo 日志行里取级别（形如 `time="…" level=info msg="…"`）
   static String _lineLevel(String line) {
     final m = RegExp(r'level=([a-zA-Z]+)').firstMatch(line);
     return m?.group(1) ?? 'info';
   }
 
-  /// 把一行归入显示档位：rank≤1 → 信息；rank==2 → 警告；rank≥3 → 错误。
   static _LogBucket _bucketOf(String line) {
     final rank = _levelRank(_lineLevel(line));
     if (rank <= 1) return _LogBucket.info;
@@ -503,14 +467,11 @@ class _KernelLogTabState extends State<_KernelLogTab>
     return _LogBucket.error;
   }
 
-  /// 某档的行数（「全部」即总行数），用于 chip 上的角标。
   int _countOf(_LogBucket b) {
     if (b == _LogBucket.all) return _lines.length;
     return _lines.where((l) => _bucketOf(l) == b).length;
   }
 
-  /// 本页显示的行：按当前档位**精确过滤**（不再用「>= 级别」累积，
-  /// 避免 debug/info 看起来一模一样）。
   List<String> get _visibleLines {
     if (_bucket == _LogBucket.all) return _lines;
     return _lines.where((l) => _bucketOf(l) == _bucket).toList(growable: false);

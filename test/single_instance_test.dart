@@ -8,7 +8,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneyfly/core/services/single_instance.dart';
 
-/// 找到随 Flutter 一起安装的 dart 可执行文件（跨进程验证需要它）
 String? _dartExe() {
   final root = Platform.environment['FLUTTER_ROOT'];
   if (root == null || root.isEmpty) return null;
@@ -17,7 +16,6 @@ String? _dartExe() {
   return exe.existsSync() ? exe.path : null;
 }
 
-/// 子进程：尝试对同一把锁取排他锁，被占用则打印 BLOCKED
 const _childScript = r'''
 import 'dart:io';
 void main(List<String> args) {

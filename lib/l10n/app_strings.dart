@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 中英双语文案（zh / en）。取文案用 [AppStrings.t]。
 class AppStrings {
   AppStrings._();
 
@@ -1575,7 +1574,6 @@ class AppStrings {
 
   static String get lang => _lang;
 
-  /// 切换语言（zh/en）
   static Future<void> setLang(String l, {bool persist = true}) async {
     _lang = (l == 'en') ? 'en' : 'zh';
     if (persist) {
@@ -1584,7 +1582,6 @@ class AppStrings {
     }
   }
 
-  /// 启动时恢复语言：优先用户手动选择；首次启动按设备系统语言自动判断（zh→中文，其它→English）
   static Future<void> restore() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -1599,7 +1596,6 @@ class AppStrings {
     } catch (_) {}
   }
 
-  /// 取文案（支持 {key} 占位替换）
   static String t(String key, [Map<String, String>? args]) {
     final map = _lang == 'en' ? _en : _zh;
     var s = map[key] ?? _zh[key] ?? key;
@@ -1610,7 +1606,6 @@ class AppStrings {
   }
 }
 
-/// 语言控制器（通知 UI 重建）
 class LocaleController extends ChangeNotifier {
   LocaleController._();
   static final LocaleController instance = LocaleController._();

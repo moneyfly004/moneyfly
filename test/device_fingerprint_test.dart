@@ -7,11 +7,6 @@ import 'package:moneyfly/core/services/device_fingerprint.dart';
 import 'package:moneyfly/core/services/local_paths.dart';
 import 'package:moneyfly/pages/devices/devices_page.dart';
 
-/// 硬件指纹（X-MF-Device-Fp）——「同一台机器重装/升级后不再多占设备名额」的客户端半边。
-///
-/// 生产背景：老站用户 susanzhang1230 只有 iPhone + 一台 Windows，后台显示 3 台；
-/// 根因是 Windows 安装包升级时旧卸载程序删了应用数据，install_id 丢失，
-/// 同一台电脑被后端当成新设备。硬件指纹跨安装实例不变，后端据此认回老行。
 void main() {
   setUp(() {
     DeviceFingerprint.resetCache();

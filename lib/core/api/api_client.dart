@@ -14,13 +14,7 @@ import 'refresh_policy.dart';
 import 'server_pool.dart';
 import 'user_agent.dart';
 
-/// 统一 API 客户端
-/// 后端所有接口（除 XBoard 兼容与订阅原文外）返回信封：
-/// { success, code, message, data, timestamp, request_id }
-/// 本客户端统一解包：get/post/put/delete 直接返回 data（dynamic），
-/// 无信封时（XBoard 兼容接口）返回整个响应体。
 class ApiClient {
-  /// 测试注入点：在测试中替换为 mock Dio（需在使用 ApiClient 之前设置）
   static Dio? debugDio;
 
   ApiClient._internal() {
@@ -130,7 +124,6 @@ class ApiClient {
 
   static ApiClient get instance => _instance ??= ApiClient._internal();
 
-  /// 测试专用：重置单例，使下一次访问使用新的 debugDio
   @visibleForTesting
   static void resetInstance() => _instance = null;
 
@@ -142,13 +135,8 @@ class ApiClient {
     mOptions: MacOsOptions(useDataProtectionKeyChain: false),
   );
 
-  /// 客户端 User-Agent（后端据此识别 moneyfly 客户端与操作系统/设备类型）。
-  /// 规范：`MoneyFly/<版本> (<操作系统特征串>)`，见 user_agent.dart。
-  /// 默认值仅兜底；启动时由 UpdateService.init 用真实包版本 + OS 信息刷新
-  /// （设备列表/登录历史会显示 MoneyFly + Windows/macOS/Android + 版本号）。
   static String userAgent = 'MoneyFly/0.0.1';
 
-  /// 测试开关：false 时 token 存内存（避免 flutter test 无插件实现）
   static bool persistTokens = true;
   static String? _memAccess;
   static String? _memRefresh;
@@ -205,12 +193,8 @@ class ApiClient {
     }
   }
 
-  /// 会话失效回调（强制回登录页）
   void onSessionExpired(VoidCallback cb) => _onSessionExpired = cb;
 
-  /// 并发 401 去重：同一时刻只允许一个刷新请求在途。
-  /// 返回的是 [RefreshOutcome]（不是 bool）——「服务端明确拒绝」与「网络抖动」
-  /// 必须分开：只有前者才终结会话（见 refresh_policy.dart 文件头注释）。
   Future<RefreshOutcome> _tryRefresh() =>
       _refreshing ??= _doRefresh().whenComplete(() => _refreshing = null);
 
@@ -275,8 +259,6 @@ class ApiClient {
     return RefreshOutcome.transient;
   }
 
-  /// 读 refresh token，存储异常时重试一次。
-  /// 旧实现一次读失败就返回 null → 被当成「会话失效」→ 直接回登录页。
   Future<String?> _readRefreshTokenWithRetry() async {
     for (var i = 0; i < 2; i++) {
       final t = await readRefreshToken();
@@ -286,15 +268,6 @@ class ApiClient {
     return null;
   }
 
-  /// 逐域名实测延迟，返回**快到慢**的基底列表（失败/超时的排在后面）。
-  ///
-  /// 为什么必须客户端自测（2026-09-26 需求）：客户都是国内用户，各地 ISP 对
-  /// 各域名的封锁与劣化完全不同 —— 在我这台机器上快的不等于在客户那儿快。
-  /// 用公开的小接口（software-config，约 1KB，无需登录）做探测，避免为了排序
-  /// 去拉 457KB 的订阅正文。
-  ///
-  /// 不经过本类拦截器（用一次性裸 Dio）：探测本身不该触发 401 刷新/域名轮换，
-  /// 否则会互相递归。
   static Future<List<String>> probeDomainLatency({
     Duration timeout = const Duration(seconds: 3),
     List<String>? bases,
@@ -328,15 +301,8 @@ class ApiClient {
     return [for (final e in ok) e.base];
   }
 
-  /// HTTP 日志文件（跨平台正确路径，惰性解析一次并缓存）。
-  /// 旧实现每次请求同步 existsSync/createSync/writeAsStringSync：
-  ///  - 阻塞调用 isolate（拦截器在主 isolate 跑）；
-  ///  - 路径写死 HOME/Library/...（仅 macOS），Android 每次请求都失败重试；
-  ///  - 无大小上限，日志无限增长。
-  /// 改为：path_provider 解析一次 → 异步 fire-and-forget 追加 → 超 512KB 截断。
   static Future<File?>? _logFileFuture;
 
-  /// http.log 串行写队列：append 与旋转依次执行，杜绝并发交错/半份改写
   static final _logQueue = BoundedLogQueue((batch) async {
     final f = await _resolveLogFile();
     if (f != null) await appendBoundedLog(f, batch);
@@ -354,8 +320,6 @@ class ApiClient {
     return _logFileFuture;
   }
 
-  /// URI paths can themselves contain subscription credentials. Keep no URI
-  /// components: endpoint diagnostics must never become credential storage.
   static String _maskUri(Uri _) => '[URI omitted]';
 
   @visibleForTesting
@@ -384,8 +348,6 @@ class ApiClient {
   }
 
   // ---------- 统一解包 ----------
-  /// 后端业务错误（success:false）：抛出携带 message 的异常，
-  /// 由 errorMsg() 归一化为中文提示，避免服务层拿到 null 后抛 TypeError
   static dynamic _unwrap(dynamic body) {
     if (body is Map && body['success'] == false) {
       final msg = body['message'] ?? body['error'] ?? body['detail'];
@@ -399,7 +361,6 @@ class ApiClient {
     return body;
   }
 
-  /// GET：返回解包后的 data
   Future<dynamic> get(
     String path, {
     Map<String, dynamic>? query,
@@ -413,10 +374,6 @@ class ApiClient {
     return _unwrap(r.data);
   }
 
-  /// POST：返回解包后的 data；raw=true 时返回原始响应体。
-  /// [extra] 传 {'_noSessionExpired': true} 可跳过 401 会话过期触发
-  /// （logout 用：避免 token 失效后 logout 自身 401 → onSessionExpired →
-  /// 再次 logout → 无限递归循环）。
   Future<dynamic> post(
     String path, {
     Object? data,
@@ -441,17 +398,6 @@ class ApiClient {
     return _unwrap(r.data);
   }
 
-  /// 拉取订阅原文（非 JSON）
-  /// 订阅 URL 已带 type=clash 参数 → 后端按参数返回 Clash YAML；
-  /// UA 默认用 MoneyFly/<版本>（后端原生识别 moneyfly 客户端），可用 [ua] 覆盖。
-  ///
-  /// 三个健壮性要点：
-  /// 1. **显式覆盖 `Accept: */*`**：全局默认 `application/json` 会诱导网关/后端
-  ///    返回 JSON 或错误页而不是 Clash YAML；
-  /// 2. **按响应魔数解压**：机场把 .gz/.zip 直接当正文返回（只给 Content-Type、
-  ///    没有 `Content-Encoding`）时 dart:io 不会透明解压，会被 utf8 解成乱码 →
-  ///    解析出 0 节点；
-  /// 3. **按订阅自定义 UA**：部分机场按 UA 返回不同格式，用户需要能自救。
   Future<String> fetchText(String url, {String? ua}) async {
     final r = await _dio.getUri<List<int>>(
       Uri.parse(url),
@@ -465,8 +411,6 @@ class ApiClient {
     return utf8.decode(_maybeDecompress(bytes), allowMalformed: true);
   }
 
-  /// 按魔数解压订阅正文；无压缩特征时原样返回。
-  /// zip 不引入额外依赖，直接给可读错误（比喂乱码去解析 0 节点强）。
   static List<int> _maybeDecompress(List<int> bytes) {
     if (bytes.length >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b) {
       try {
@@ -534,7 +478,6 @@ class ApiClient {
   }
 }
 
-/// 后端业务错误异常（success:false 信封）
 class ApiException implements Exception {
   final String message;
   ApiException(this.message);

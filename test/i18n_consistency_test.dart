@@ -27,14 +27,11 @@ const String _libDir = 'lib';
 
 final RegExp _keyLineRe = RegExp(r"^[ \t]*'([^']*)':");
 
-/// 读 UTF-8 文本文件（允许少量畸形字节）。
 String _readUtf8(String path) =>
     utf8.decode(File(path).readAsBytesSync(), allowMalformed: true);
 
-/// 判断字符是否为 Dart 源码空白（含换行）。
 bool _isWs(String c) => c == ' ' || c == '\t' || c == '\n' || c == '\r';
 
-/// 跳过空白（含跨行）。
 int _skipWs(String s, int i) {
   while (i < s.length && _isWs(s[i])) {
     i++;
@@ -42,7 +39,6 @@ int _skipWs(String s, int i) {
   return i;
 }
 
-/// 从 [i]（指向开引号）读取 Dart 单/双引号字符串，返回闭合引号后的下标。
 int _skipString(String s, int i) {
   final String q = s[i];
   i++;
@@ -59,9 +55,6 @@ int _skipString(String s, int i) {
   return s.length;
 }
 
-/// 解析 _zh / _en 之一：key 行集合 + 每个 key 的整段值文本
-/// （跨行相邻字符串字面量按语义拼接，保留原始转义序列，不做转义解码 ——
-/// 我们只关心 {name} 占位符，是否解码转义不影响结果）。
 class _StringMap {
   final Map<String, int> keys; // key -> 1-based 行号
   final Map<String, String> values; // key -> 拼接后的原始值文本
@@ -104,8 +97,6 @@ _StringMap _parseStringMap(List<String> lines, String mapName) {
   return _StringMap(keys, values);
 }
 
-/// 从 [lineIdx] 行、[col] 列（'key': 冒号之后）开始读取一个 map 条目的值。
-/// 值 = 若干 Dart 相邻字符串字面量（可能跨行）直到顶层逗号。
 String _readEntryValue(List<String> lines, int lineIdx, int col) {
   final b = StringBuffer();
   int row = lineIdx;
@@ -173,14 +164,11 @@ String _readEntryValue(List<String> lines, int lineIdx, int col) {
   }
 }
 
-/// 提取文案值里的占位符 {name}。
 final RegExp _phRe = RegExp(r'\{([A-Za-z0-9_]+)\}');
 
 Set<String> _placeholders(String value) =>
     _phRe.allMatches(value).map((m) => m.group(1)!).toSet();
 
-/// 在 [s] 上从 [i] 出发做引号感知的括号配对扫描，返回配对的闭括号下标
-/// （支持 (), [], {}；字符串字面量内的括号不算）。
 int _findClosingDelimiter(String s, int i) {
   final Map<String, String> pair = {'(': ')', '[': ']', '{': '}'};
   final List<String> stack = <String>[];
@@ -204,7 +192,6 @@ int _findClosingDelimiter(String s, int i) {
   return s.length;
 }
 
-/// 调用记录。
 class _Call {
   final String key; // 字面量 key；非字面量调用为 ''
   final bool literalKey;
@@ -221,7 +208,6 @@ int _lineOf(String content, int offset) {
   return line;
 }
 
-/// 扫描单个文件里的 AppStrings.t(...) 调用。
 List<_Call> _scanCalls(String content, String path) {
   final calls = <_Call>[];
   final re = RegExp(r'AppStrings\.t\s*\(');
@@ -253,8 +239,6 @@ List<_Call> _scanCalls(String content, String path) {
   return calls;
 }
 
-/// 解析 map 字面量（slice 以 '{' 开头）的字符串 key 集合（结构式扫描，
-/// 只把“每条目开头的字符串 + ':'”当作 key，值表达式整体跳过，避免误抓）。
 Set<String> _mapLiteralKeys(String slice) {
   final names = <String>{};
   var i = 1; // 越过 '{'
@@ -285,7 +269,6 @@ Set<String> _mapLiteralKeys(String slice) {
   return names;
 }
 
-/// 跳过 map 值表达式，直到顶层 ',' 或 '}'。
 int _skipValueEnd(String s, int i) {
   var paren = 0, brack = 0, brace = 0;
   while (i < s.length) {

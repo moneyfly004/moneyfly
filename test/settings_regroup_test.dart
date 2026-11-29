@@ -24,7 +24,6 @@ import 'package:moneyfly/pages/settings/settings_page.dart';
 import 'package:moneyfly/theme/app_theme.dart';
 import 'package:moneyfly/widgets/mf_row.dart';
 
-/// 新版分组顺序（组标题 key，按页面从上到下）
 const _groupOrder = [
   'group_connect',
   'group_speedtest',
@@ -36,7 +35,6 @@ const _groupOrder = [
   'group_about',
 ];
 
-/// 重排前页面里的**每一个**设置行/入口（i18n key），逐条必须在。
 const _allRows = <String>[
   // ① 连接与内核
   'settings_default_mode',
@@ -76,31 +74,25 @@ const _allRows = <String>[
   'settings_licenses',
 ];
 
-/// 桌面独占行（macOS/Windows/Linux 才显示；Android/iOS 隐藏）
 const _desktopRows = <String>[
   'settings_launch_startup',
   'close_action',
   'settings_tun',
 ];
 
-/// 只在 Android/Windows/macOS 显示的桌面平台行（**Linux 上本来就不显示**，
-/// 与重排无关 —— 见 settings_page 里原来的 `Platform.isAndroid || isWindows || isMacOS`）
 const _autoDownloadRow = 'settings_auto_download_update';
 
-/// Android 独占行
 const _androidOnlyRows = <String>[
   'settings_tun_stack',
   'settings_access',
 ];
 
-/// 当前平台应该**看不到**的行（平台门控，防止重排时误把某平台的隐藏行放出来）
 List<String> _expectedAbsentRows() => <String>[
       if (Platform.isAndroid || Platform.isIOS) ..._desktopRows,
       if (Platform.isLinux) _autoDownloadRow,
       if (!Platform.isAndroid) ..._androidOnlyRows,
     ];
 
-/// 当前平台应该**看得到**的行（与页面里的 Platform 条件一一对应）
 List<String> _expectedRows() => <String>[
       ..._allRows,
       if (!Platform.isAndroid && !Platform.isIOS) ..._desktopRows,
@@ -114,7 +106,6 @@ void main() {
 
   setUp(() => SharedPreferences.setMockInitialValues({'moneyfly_lang': 'zh'}));
 
-  /// 用「一张很高的纸」渲染设置页：所有行一次建出，避免懒加载/单向滚动的坑
   Future<void> pumpTall(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1200, 4200);
     tester.view.devicePixelRatio = 1.0;

@@ -6,22 +6,9 @@ import '../api/api_client.dart';
 import 'local_paths.dart';
 import 'subscription_cache.dart';
 
-/// 本地数据清理器：
-/// - [cleanupOnLaunch]：启动时执行 —— 全新安装（install_id 不存在）清空一切旧
-///   残留（订阅缓存/日志/内核配置/规则集/偏好/登录 token），保证重装后从零
-///   重新登录、重新拉取订阅，不沿用上一个安装的配置；老安装只清理版本过期的
-///   订阅缓存（升级后强制重拉，不沿用旧版本拉到的订阅/节点）。
-/// - [wipeForLogout]：退出登录时执行出厂级磁盘清理（保留 install_id，设备仍是
-///   本安装，仅账号相关数据全部抹除，防止下一账号/下次登录读到旧配置）。
-///
-/// 注意：所有操作尽力而为（单点失败不影响整体），且不会删除安装标记
-/// install_id —— 标记只随「卸载 / 手动清应用数据」消失，是区分
-/// 「老安装升级」与「全新安装」的依据。
 class AppDataCleaner {
   AppDataCleaner._();
 
-  /// 启动时调用（必须在 UpdateService.init 之后：需要真实 app 版本号
-  /// 参与订阅缓存版本比对，避免误清本版本刚写入的缓存）。
   static Future<void> cleanupOnLaunch() async {
     try {
       final fresh = !await LocalPaths.markerExists();
@@ -38,7 +25,6 @@ class AppDataCleaner {
     }
   }
 
-  /// 退出登录的出厂级磁盘清理（token/偏好/内存态由 AuthService 编排）
   static Future<void> wipeForLogout() async {
     try {
       await _wipeAll();

@@ -25,7 +25,6 @@ UpdateInfo _info(String v) => UpdateService.trustInfoForTest(UpdateInfo(
       sha256: 'a' * 64,
     ));
 
-/// 打开升级弹窗并等待真实异步（磁盘探测）完成。
 Future<void> _openDialog(
   WidgetTester tester, {
   required bool force,

@@ -4,9 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneyfly/core/services/subscription_service.dart';
 
-/// 真实订阅配置验证（本机运维用）：读取 /tmp/mf_clash.yaml（真实后端拉取），
-/// 用客户端解析器加载节点，验证「核心能加载节点」。
-/// 文件不存在时自动跳过，不影响常规 CI。
 void main() {
   test('真实 Clash 配置解析（828 节点规模）', () async {
     final f = File('/tmp/mf_clash.yaml');

@@ -3,12 +3,6 @@ import 'package:moneyfly/core/api/gh_mirror.dart';
 import 'package:moneyfly/core/proxy/proxy_core.dart';
 import 'package:moneyfly/core/services/download_route.dart';
 
-/// 下载路由：**已连接走隧道直连，未连接走「直连 + 镜像」**。
-///
-/// 客户实测场景：
-/// - 未连 VPN：github.com 在国内不可达 → 必须保留镜像兜底（旧行为）；
-/// - 已连 VPN：隧道能直达 GitHub，却还去试镜像（ghfast.top 403 / gh.llkk.cc
-///   连不上 / gh.ddlc.top 429）→ 下载反而失败。所以已连接时**只走直连**。
 void main() {
   const url = 'https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/geosite.dat';
 

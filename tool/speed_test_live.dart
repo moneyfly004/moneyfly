@@ -1,14 +1,11 @@
 // ignore_for_file: avoid_print, dangling_library_doc_comments, unintended_html_in_doc_comment
 
-/// 运维工具：对真实节点服务器执行自动测速 + 选优 + 手动切换验证（纯 Dart）
-/// 用法: dart run tool/speed_test_live.dart <clash.yaml> [--manual 节点名子串]
 import 'dart:io';
 
 import 'package:moneyfly/core/models/models.dart';
 import 'package:moneyfly/core/services/speed_tester.dart';
 import 'package:yaml/yaml.dart';
 
-/// 与客户端一致的伪节点过滤
 bool isPseudo(ProxyNode n) {
   const markers = ['📢', '⏰', '📱', '💬', '🎯', '🚀', '♻️', '🔯', '🔮', '🛑', '🐟'];
   return markers.any((m) => n.tag.contains(m)) || n.server == 'baidu.com';

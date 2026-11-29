@@ -10,8 +10,6 @@ import '../../l10n/app_strings.dart';
 import '../../core/services/order_service.dart';
 import '../../theme/app_theme.dart';
 
-/// 支付二维码弹窗：渲染二维码 + 后台静默轮询订单状态。
-/// 手机端对支付宝额外提供跳转 App 按钮（同机无法自扫屏幕）；桌面端仅二维码。
 class PaymentQrDialog extends StatefulWidget {
   const PaymentQrDialog({
     super.key,
@@ -28,7 +26,6 @@ class PaymentQrDialog extends StatefulWidget {
   final String methodName;
   final VoidCallback? onPaid;
 
-  /// 测试用：把轮询超时缩到几秒，验证「已停止自动查询」提示真的会出现
   static int? debugTimeoutSecsOverride;
 
   @override
@@ -40,8 +37,6 @@ class _PaymentQrDialogState extends State<PaymentQrDialog> with WidgetsBindingOb
   static const int _pollIntervalMs = 3000; // 与网站端一致；后端每次查询会实时向网关查单，勿过密
 
   int get _timeout => PaymentQrDialog.debugTimeoutSecsOverride ?? _timeoutSecs;
-  /// 超时用「轮询次数」而不是墙上时钟：周期是固定 3s，次数 × 周期 就是有效等待
-  /// 时长；好处是确定性（可测）、App 挂起时不会因为时钟跳跃而提前停止查询。
   int get _timeoutTicks => (_timeout * 1000 / _pollIntervalMs).ceil();
   int _ticks = 0;
 
@@ -67,7 +62,6 @@ class _PaymentQrDialogState extends State<PaymentQrDialog> with WidgetsBindingOb
     super.dispose();
   }
 
-  /// 从支付宝/浏览器切回 App 时立即补查一次，不必等下个轮询周期。
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _polling && mounted) {
@@ -79,7 +73,6 @@ class _PaymentQrDialogState extends State<PaymentQrDialog> with WidgetsBindingOb
       defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS;
 
-  /// 支付宝当面付/易支付收银台等可唤起；微信 NATIVE(weixin://) 只能扫码、USDT 是地址码，均不跳转。
   bool get _launchable {
     final s = widget.qrContent.trim().toLowerCase();
     if (s.startsWith('weixin://') || s.startsWith('wxp://') || s.startsWith('usdt:')) {
@@ -91,7 +84,6 @@ class _PaymentQrDialogState extends State<PaymentQrDialog> with WidgetsBindingOb
         s.startsWith('alipays://');
   }
 
-  /// 启动/重启后台静默轮询：立即查一次（不等首个间隔），再周期节流轮询。
   void _startPolling({bool notify = true}) {
     _timer?.cancel();
     _pollInFlight = false;
@@ -118,8 +110,6 @@ class _PaymentQrDialogState extends State<PaymentQrDialog> with WidgetsBindingOb
     });
   }
 
-  /// 查一次订单状态：paid → 回调并关闭；cancelled/expired → 停轮询并提示；
-  /// pending / 瞬时网络错误 → 静默，下个周期继续。
   Future<void> _pollOnce() async {
     if (!_polling || !mounted || _pollInFlight) return;
     _pollInFlight = true;
@@ -150,7 +140,6 @@ class _PaymentQrDialogState extends State<PaymentQrDialog> with WidgetsBindingOb
     }
   }
 
-  /// 手机端拉起支付 App
   Future<void> _openPayApp() async {
     if (_launching) return;
     setState(() => _launching = true);
@@ -176,9 +165,6 @@ class _PaymentQrDialogState extends State<PaymentQrDialog> with WidgetsBindingOb
     );
   }
 
-  /// 轮询状态行：等待中 / 已超时停止 / 订单终态。
-  /// 三个状态都必须**看得见** —— 旧实现下这三种情况界面完全一样（没有任何提示），
-  /// 用户无法判断这个二维码还在不在被查询。
   Widget _statusRow() {
     final Color color;
     final String text;
@@ -214,9 +200,6 @@ class _PaymentQrDialogState extends State<PaymentQrDialog> with WidgetsBindingOb
     );
   }
 
-  /// 底部两个操作按钮的统一高度。
-  /// 旧实现左侧 OutlinedButton 靠 padding 撑出 ~42 高、右侧容器写死 height:50，
-  /// 并排看两个按钮明显不等高。
   static const double _actionBtnHeight = 48;
 
   @override

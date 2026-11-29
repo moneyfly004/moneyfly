@@ -42,8 +42,6 @@ String _ep(RequestOptions o) {
   return i >= 0 ? p.substring(i + prefix.length) : p;
 }
 
-/// 记录型适配器：记录 `'GET /notifications'` 形式的调用序列；
-/// handler 里可以 `await 闸门` 把某个请求挂起（模拟慢网络）。
 class RecAdapter implements HttpClientAdapter {
   RecAdapter(this.handler);
 
@@ -70,8 +68,6 @@ ResponseBody _body(Object? json) => ResponseBody.fromString(
 ResponseBody _ok(Object? data) =>
     _body({'success': true, 'code': 0, 'message': '', 'data': data});
 
-/// 业务失败信封（success:false）：ApiClient 抛 ApiException(message)，
-/// 页面错误态展示的就是这段原文（后端原始错误，长度不可控）。
 ResponseBody _fail(String msg) =>
     _body({'success': false, 'code': 1, 'message': msg, 'data': null});
 
@@ -129,7 +125,6 @@ Widget _wrap(Widget child) => MultiProvider(
       child: MaterialApp(theme: buildMoneyFlyTheme(), home: child),
     );
 
-/// 建页 + 把已排队的微任务全部跑完（假后端只走微任务，不需要 runAsync）。
 Future<void> _pump(WidgetTester tester, Widget page,
     {Size size = const Size(420, 780)}) async {
   tester.view.physicalSize = size;
@@ -145,20 +140,17 @@ Future<void> _flush(WidgetTester tester) async {
   }
 }
 
-/// 点一下并把请求链路推到底（假后端的响应除了微任务还需要跑计时器）
 Future<void> _tapAndTick(WidgetTester tester, Finder finder) async {
   await tester.tap(finder);
   await tester.pump(const Duration(milliseconds: 20));
   await tester.pump(const Duration(milliseconds: 20));
 }
 
-/// 卸载页面：SnackBar 自带 4s 计时器，测试结束时留着会报 Pending timers。
 Future<void> _unmount(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox());
   await tester.pump();
 }
 
-/// 可滚动区域的当前偏移（列表页都是 body 里唯一那个 ListView）
 double _offset(WidgetTester tester) => tester
     .state<ScrollableState>(find
         .descendant(of: find.byType(ListView), matching: find.byType(Scrollable))
@@ -166,8 +158,6 @@ double _offset(WidgetTester tester) => tester
     .position
     .pixels;
 
-/// 找一个**当前完全落在窗口内**的文案（滚动之后第一项可能在屏幕外，
-/// 点它会打空）
 Finder _visibleText(WidgetTester tester, String text) {
   final size = tester.view.physicalSize / tester.view.devicePixelRatio;
   final f = find.text(text);

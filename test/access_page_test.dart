@@ -25,7 +25,6 @@ List<Map<String, String>> _apps = const [
   {'package': 'com.demo.two', 'label': 'Demo Two'},
 ];
 
-/// 让原生通道返回应用列表 / 直接失败
 void _mockApps({required bool fail}) {
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .setMockMethodCallHandler(_channel, (call) async {

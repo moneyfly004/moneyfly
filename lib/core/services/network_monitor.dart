@@ -9,8 +9,6 @@ import '../api/server_pool.dart';
 import '../proxy/proxy_core.dart';
 import 'app_log.dart';
 
-/// 网络变化监听：WiFi↔蜂窝切换 / 断网→恢复时通知 ConnectionController
-/// 触发快速重连（3s 去抖，避免切换瞬间连续触发）
 class NetworkMonitor {
   NetworkMonitor._();
   static final NetworkMonitor instance = NetworkMonitor._();
@@ -33,12 +31,6 @@ class NetworkMonitor {
     _prev = null;
   }
 
-  /// 只比较「底层接入方式」，**忽略 VPN 隧道接口本身**（ConnectivityResult.other）。
-  ///
-  /// iOS 上隧道一起来，connectivity_plus 就会在结果里多出 `other`，并且会来回
-  /// 抖动（实测日志：每 8 秒 wifi → [wifi, other] → wifi 循环）。旧实现把它当成
-  /// "网络变了"，于是每次抖动都触发一次网络变化处理（重排测速、重连判定），
-  /// 用户体感就是「连上没多久就自己断开/重连」。
   static List<ConnectivityResult> _underlying(List<ConnectivityResult> r) =>
       r.where((e) => e != ConnectivityResult.other).toList();
 

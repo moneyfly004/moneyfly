@@ -13,23 +13,12 @@ import 'kernel_delay_api.dart';
 import 'native_start_failure.dart';
 import 'proxy_core.dart';
 
-/// 看门狗单次巡检后的决策（纯逻辑，便于单元测试）
 enum WatchdogAction {
-  /// 隧道正常，继续
   healthy,
-  /// 本次失败但未达阈值 / 原生确认存活 → 保持连接，绝不断连
   keepAlive,
-  /// 连续失败达阈值且原生确认已停 → 判定内核死亡
   declareDead,
 }
 
-/// 看门狗判死纯函数（无副作用，可单测）：
-/// - 本次巡检 OK → healthy
-/// - 失败但连续次数未达阈值 → keepAlive（等下次）
-/// - 达阈值但原生 VpnService 仍在跑 → keepAlive（App 后台/限流导致的假失败）
-/// - 达阈值且原生已停 → declareDead
-///
-/// [consecutiveFailures] 含本次在内的连续失败次数（本次失败时由调用方 +1 后传入）。
 WatchdogAction decideWatchdog({
   required bool pollOk,
   required int consecutiveFailures,
@@ -42,19 +31,6 @@ WatchdogAction decideWatchdog({
   return WatchdogAction.declareDead;
 }
 
-/// 嵌入式内核（Android + iOS 共用）：内核以 gomobile 静态库跑在「系统提供的
-/// 隧道」里，由原生侧拿到 tun fd 后调 libmihomo.Start(homeDir, yaml, fd)。
-///
-/// - Android：VpnService（原生 Kotlin）建立 TUN，内核在 **App 进程内**；
-/// - iOS：NetworkExtension PacketTunnel 扩展建立 TUN，内核在 **扩展进程内**
-///   （iOS 沙箱不允许 App 自建 utun，必须由扩展持有 packet-tunnel-provider
-///   entitlement）。App 与扩展的通信走 App Group 共享配置 + 系统 VPN 管理器。
-///
-/// 两端原生侧的 MethodChannel 契约**同名同参**
-/// （startVpn / stopVpn / isVpnRunning / kernelVersion / fetchKernelLogs /
-/// lastStartError），因此 Dart 侧可以共用本实现；
-/// 切模式/切节点/测速/流量统计统一走内核的 Clash API(127.0.0.1:9090)，
-/// 与桌面端完全一致。
 class ProxyCoreEmbedded extends ProxyCore {
   static const _channel = MethodChannel('top.moneyfly/vpn_core');
 
@@ -64,10 +40,8 @@ class ProxyCoreEmbedded extends ProxyCore {
     receiveTimeout: const Duration(seconds: 3),
   ));
 
-  /// 当前智能(rule)/全局(global)状态 —— 决定热切节点时打 select 组还是 GLOBAL 组
   bool _smartMode = true;
 
-  /// 最近一次切换的节点 tag（切全局模式时把 GLOBAL 组指过来）
   String? _lastNodeTag;
 
   bool _running = false;
@@ -78,19 +52,12 @@ class ProxyCoreEmbedded extends ProxyCore {
   CancelToken? _trafficCancel;
   final List<int> _trafficBuf = [];
 
-  /// iOS：NE 状态事件通道（原生 → Dart）。系统说断了就立刻修正，不等看门狗
-  /// 的 5s 周期 —— 扩展被终止时看门狗往往已被系统冻结，等不到下一次巡检。
   static const _vpnStatusChannel = EventChannel('top.moneyfly/vpn_status');
   StreamSubscription<dynamic>? _vpnStatusSub;
 
-  /// 看门狗连续失败计数。单次 /version 失败不判定内核死亡 —— App 切后台、
-  /// 弹系统框、Doze 限流都可能让某一次轮询瞬时失败，但隧道其实还活着。
-  /// 连续多次失败、且原生 VpnService 也确认已停，才判定真死亡。
   int _watchdogFailures = 0;
   static const _watchdogDeadThreshold = 3; // 连续 3 次(约15s)才判死
 
-  /// 看门狗宽限期：刚连上/刚回前台时网络可能仍在恢复，期间不探测也不累计失败，
-  /// 避免把「网络重连中的抖动」误判成内核死亡（真机日志里每 1~2 分钟断一次）。
   DateTime? _watchdogGraceUntil;
 
   @override
@@ -310,7 +277,6 @@ class ProxyCoreEmbedded extends ProxyCore {
     );
   }
 
-  /// 读原生侧字符串通道（通道缺失/平台不支持时返回 null，不抛）。
   Future<String?> _safeChannelString(String method) async {
     try {
       final v = await _channel.invokeMethod<String>(method);
@@ -320,17 +286,12 @@ class ProxyCoreEmbedded extends ProxyCore {
     }
   }
 
-  /// 启动成功但原生侧记录了降级（如按应用分流被系统拒绝）→ 落日志中心。
-  /// 不静默：用户开了「仅这些应用走代理」却发现其他应用也在走代理时，
-  /// 至少日志里能查到原因（UI 提示见 vpn_access_control_degraded）。
   Future<void> _logStartWarning() async {
     final w = await _safeChannelString('lastStartWarning');
     if (w == null || w.trim().isEmpty) return;
     AppLog.kernel('[VPN] 启动降级（${AppStrings.t('vpn_access_control_degraded')}）：$w');
   }
 
-  /// iOS：向原生查询隧道状态（Android 无此通道方法 → 返回 null）。
-  /// 形如 `connected/enabled=true`、`disconnected/enabled=true`、`no-manager`。
   Future<String?> _iosVpnStatus() async {
     try {
       return await _channel.invokeMethod<String>('vpnStatus');
@@ -339,9 +300,6 @@ class ProxyCoreEmbedded extends ProxyCore {
     }
   }
 
-  /// iOS：收集扩展侧诊断（内存轨迹优先，回退落盘轨迹）。
-  /// 「内核启动超时」本身没有任何定位价值，真正的信息都在扩展进程里：
-  /// 扩展有没有被系统拉起、配置有没有拿到、fd 取没取到、内核 Start 返回什么。
   Future<String> _iosTunnelDiagnostics() async {
     final parts = <String>[];
     final st = await _iosVpnStatus();
@@ -370,7 +328,6 @@ class ProxyCoreEmbedded extends ProxyCore {
     return parts.join('\n');
   }
 
-  /// 取文本末尾 [n] 行（诊断块很长，错误文案里只放最有价值的尾部）
   static String _lastLines(String text, int n) {
     final lines = text.split('\n').where((l) => l.trim().isNotEmpty).toList();
     if (lines.length <= n) return lines.join(' / ');
@@ -473,7 +430,6 @@ class ProxyCoreEmbedded extends ProxyCore {
 
   bool _watchdogInFlight = false;
 
-  /// 最近一次 API 调用是否因鉴权失败（供 UI/日志诊断：热切换失败的真实原因）
   bool _apiAuthFailed = false;
   bool get apiAuthFailed => _apiAuthFailed;
 
@@ -553,8 +509,6 @@ class ProxyCoreEmbedded extends ProxyCore {
     });
   }
 
-  /// 向原生查询 VpnService.isRunning（内核真死亡时才为 false）。
-  /// 查询本身异常时保守返回 true（宁可不断连，也不误杀存活隧道）。
   Future<bool> _nativeVpnAlive() async {
     try {
       return await _channel.invokeMethod<bool>('isVpnRunning') ?? true;
@@ -563,9 +517,6 @@ class ProxyCoreEmbedded extends ProxyCore {
     }
   }
 
-  /// 回前台/看门狗之外的主动存活校验：
-  /// - 原生 NE 状态必须仍是 connected（reasserting 超时会被原生判 false）；
-  /// - 扩展里的内核必须还能响应 provider message（返回 "unknown" = 扩展没响应）。
   @override
   Future<bool> checkAlive() async {
     if (!_running) return false;
@@ -578,15 +529,12 @@ class ProxyCoreEmbedded extends ProxyCore {
     }
   }
 
-  /// 回前台：复位失败计数并给 20s 宽限，避免「一回来就判死」。
   @override
   void onAppResumed() {
     _watchdogFailures = 0;
     _watchdogGraceUntil = DateTime.now().add(const Duration(seconds: 20));
   }
 
-  /// 订阅原生 NE 状态：扩展被系统终止时立刻收到 disconnected，直接按内核
-  /// 死亡处理 —— 这是「App 显示已连接、实际 VPN 已断」的核心修正。
   void _listenVpnStatus() {
     _vpnStatusSub ??= _vpnStatusChannel.receiveBroadcastStream().listen(
       (event) {

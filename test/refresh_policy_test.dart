@@ -13,7 +13,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneyfly/core/api/refresh_policy.dart';
 
-/// 造一个 JWT（只有 payload 有内容，签名随便）——只用于解析 exp
 String _jwt({required Duration validFor, DateTime? from}) {
   final base = from ?? DateTime.now().toUtc();
   final exp = base.add(validFor).millisecondsSinceEpoch ~/ 1000;

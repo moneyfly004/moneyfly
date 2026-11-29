@@ -56,8 +56,6 @@ Future<void> _pump(WidgetTester tester, String status) async {
   await tester.pump();
 }
 
-/// 弹窗里有周期轮询定时器：用例结束前必须把弹窗卸载掉，否则 flutter_test
-/// 会以「Pending timers」失败。
 Future<void> _dispose(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox());
   // 让 Dio 在途请求里那个 0 时长定时器跑完（否则 flutter_test 报 Pending timers）

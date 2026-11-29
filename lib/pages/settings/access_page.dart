@@ -11,10 +11,6 @@ import '../../theme/app_theme.dart';
 import '../../widgets/mf_skeleton.dart';
 import '../../widgets/mf_input.dart';
 
-/// 按 App 分流/排除（Android AccessControl）：
-/// 控制哪些应用走代理（VpnService allowed/disallowed）。
-/// 三种模式：全部走代理 / 仅勾选应用 / 排除勾选应用。
-/// 更改即时保存；重连（或下次连接）后生效 —— 因为 TUN 路由在连接时建立。
 class AccessPage extends StatefulWidget {
   const AccessPage({super.key});
 
@@ -31,9 +27,6 @@ class _AccessPageState extends State<AccessPage> {
   String _query = '';
   bool _loading = true;
 
-  /// 平台通道读取失败（区分于「读到了，但列表是空的」）。
-  /// 旧实现用 `catch (_) {}` 把两类情况都吞掉，界面统一显示
-  /// 「未能读取应用列表…请去系统设置开权限」—— 明明是真出错也引导用户去改权限。
   String? _loadError;
 
   @override
@@ -276,7 +269,6 @@ class _AccessPageState extends State<AccessPage> {
     );
   }
 
-  /// 列表区：加载中 / 读取失败（可重试）/ 空（无应用或搜索无结果）/ 应用列表
   Widget _listArea() {
     if (_loading) {
       // 骨架屏而不是裸转圈：转圈→内容的跳变比骨架明显得多（与其它列表页统一）
@@ -352,9 +344,6 @@ class _AccessPageState extends State<AccessPage> {
     );
   }
 
-  /// 模式按钮：命中区至少 40 高 + InkWell 按压反馈
-  /// （旧实现是 GestureDetector + 内边距 8 的 Container ≈ 30 高：没有按压反馈、
-  /// 命中区偏小；这里用 Ink 把渐变画在 Material 上，水波纹才看得见）
   Widget _modeBtn(String mode, String label) {
     final active = _mode == mode;
     final radius = BorderRadius.circular(8);

@@ -35,7 +35,6 @@ import 'package:moneyfly/pages/devices/devices_page.dart';
 import 'package:moneyfly/pages/package/upgrade_devices_page.dart';
 import 'package:moneyfly/theme/app_theme.dart';
 
-/// 后端信封（与 ApiClient._unwrap 的契约一致）
 Map<String, dynamic> _env(dynamic data) => {
       'success': true,
       'code': 0,
@@ -51,8 +50,6 @@ Dio _mockDio(void Function(DioAdapter a) routes) {
   return dio;
 }
 
-/// 逐请求计算的假后端：`DioAdapter` 的 reply 在注册时就固定了，
-/// 无法模拟「同一个 GET 第二次返回不同开关值」，所以这个用例用裸适配器。
 class _RecAdapter implements HttpClientAdapter {
   _RecAdapter(this.handler);
 
@@ -78,7 +75,6 @@ ResponseBody _json(Object? body, [int code = 200]) => ResponseBody.fromString(
       },
     );
 
-/// 一台设备的完整字段（与后端 formatDeviceList 输出一致）
 Map<String, dynamic> _deviceJson({int id = 11, String name = '我的手机'}) => {
       'id': id,
       'device_name': name,
@@ -102,8 +98,6 @@ Map<String, dynamic> _deviceJson({int id = 11, String name = '我的手机'}) =>
       'subscription_id': 1,
     };
 
-/// 设备列表响应：allowDelete == null 时不带 allow_delete_device 字段
-/// （模拟旧后端 / XBoard 兼容返回）
 Map<String, dynamic> _listBody(List<Map<String, dynamic>> devices,
         {bool? allowDelete}) =>
     {

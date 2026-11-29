@@ -13,11 +13,7 @@ import 'package:moneyfly/pages/auth/forgot_password_page.dart';
 import 'package:moneyfly/pages/auth/register_page.dart';
 import 'package:moneyfly/theme/app_theme.dart';
 
-/// 注册 / 找回密码 / 接收验证码 / 填写验证码 / 修改密码 全链路测试。
-/// 使用自建 stub HttpClientAdapter：捕获每个请求的 method/path/JSON body，
-/// 返回标准信封，断言字段契约与 UI 反馈。
 
-/// 记录一次调用
 class Call {
   Call(this.method, this.path, this.body);
   final String method;
@@ -60,7 +56,6 @@ class StubAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-/// 可 push 目标页的宿主（便于断言「成功后返回」）
 Widget _host(Widget page) {
   return MaterialApp(
     theme: buildMoneyFlyTheme(),
@@ -78,7 +73,6 @@ Widget _host(Widget page) {
   );
 }
 
-/// 真实异步区点击（stub HTTP 在 runAsync 中真实完成）
 Future<void> runTap(WidgetTester tester, Finder finder) async {
   await tester.runAsync(() async {
     await tester.tap(finder);
@@ -88,7 +82,6 @@ Future<void> runTap(WidgetTester tester, Finder finder) async {
   await tester.pump();
 }
 
-/// 滚动到目标并点击（长表单底部按钮可能超出 600px 视口）
 Future<void> tapButton(WidgetTester tester, String text) async {
   final f = find.text(text);
   await tester.ensureVisible(f);
@@ -96,8 +89,6 @@ Future<void> tapButton(WidgetTester tester, String text) async {
   await runTap(tester, f);
 }
 
-/// 勾选注册页的「同意条款」：点整行最左侧（勾选框位置）。
-/// 不点文案本身 —— 那是带手势识别器的《用户协议》外链。
 Future<void> tickAgree(WidgetTester tester) async {
   final row = find
       .ancestor(
@@ -109,7 +100,6 @@ Future<void> tickAgree(WidgetTester tester) async {
   await tester.pump();
 }
 
-/// 放大测试视口，长表单无需滚动即可点到底部按钮
 void _bigScreen(WidgetTester tester) {
   tester.view.physicalSize = const Size(900, 1600);
   tester.view.devicePixelRatio = 1.0;

@@ -19,7 +19,6 @@ import '../notifications/notifications_page.dart';
 import '../orders/orders_page.dart';
 import '../settings/settings_page.dart';
 
-/// 我的页：真实仪表盘数据（UserService 会话内缓存，进入不重复刷新）+ 各功能入口
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
 
@@ -31,13 +30,8 @@ class _ProfilePageState extends State<ProfilePage> {
   DashboardInfo? get _dashboard => UserService.instance.cachedDashboard;
   bool _loading = false;
   bool _loadFailed = false; // 上次加载失败(数据区给重试,避免全零误读)
-  /// 上次失败的分类：登录态失效（401）与真正的网络异常要给出**不同**的出路。
-  /// 旧实现一律提示"账户信息加载失败"，用户只能反复点重试（对过期令牌永远无效）。
   SubscribeIssue? _failIssue;
 
-  /// 「我的」页在主 Tab 里的下标（见 main.dart 的 _pages）。
-  /// 页面被 IndexedStack 保活，切回来不会重跑 initState，
-  /// 因此靠监听 tab 下标在**每次进入本页**时刷新数据。
   static const int _profileTabIndex = 3;
 
   @override
@@ -53,15 +47,12 @@ class _ProfilePageState extends State<ProfilePage> {
     super.dispose();
   }
 
-  /// 切回本页时重新拉取（设备增删、后台改设备数后立刻见效，
-  /// 不再出现「首页已刷新、我的还是旧数字」）
   void _onTabChanged() {
     if (mainTabIndex.value == _profileTabIndex && mounted) {
       unawaited(_load());
     }
   }
 
-  /// 冷启动：先展示磁盘缓存（不再转圈），再后台静默刷新；无缓存才走网络 loading。
   Future<void> _initLoad() async {
     if (_dashboard == null) {
       final disk = await UserService.instance.loadCachedDashboard();
@@ -114,7 +105,6 @@ class _ProfilePageState extends State<ProfilePage> {
     } catch (_) {}
   }
 
-  /// 重新登录：清会话/缓存后回到登录页（与订阅提示里的"重新登录"同一套行为）
   Future<void> _relogin() async {
     try {
       await AuthService.instance.logout();
@@ -226,7 +216,6 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  /// 到期提醒（剩余 < 7 天）→ 一键续费
   Widget _buildExpiringBanner(int remaining) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
@@ -262,9 +251,6 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  /// 账号状态横幅列表：
-  /// 账号禁用（无购买按钮）> 套餐停用 > 套餐到期（去续费）> 设备满（管理/升级）
-  /// > 到期倒计时提醒（0<剩余<7）。正常账号不出现任何购买类横幅。
   List<Widget> _buildStatusBanners(DashboardInfo dash) {
     final banners = <Widget>[];
     final status = dash.subscriptionStatus;
@@ -316,7 +302,6 @@ class _ProfilePageState extends State<ProfilePage> {
     ];
   }
 
-  /// 通用提示横幅（emoji + 文案 + 可选按钮）
   Widget _buildNoticeBanner({
     required String emoji,
     required String text,
@@ -366,9 +351,6 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  /// #7 浅色信息卡：到期 / 设备 / 剩余天数 三格（柔光底色 + 清晰深色文字）
-  /// 客户信息卡的「加载中」骨架：与真实卡片同尺寸/同配色，避免数据到达时布局跳动。
-  /// 只在这一块转圈 —— 页面其它部分（菜单/退出/身份行）不跟着等数据。
   Widget _buildInfoCardSkeleton() {
     return Container(
       height: 110,
@@ -399,7 +381,6 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  /// 客户信息卡的「加载失败」形态：错误原因 + 重试/重新登录，同样只占卡片位置。
   Widget _buildInfoCardError() {
     final needRelogin = _failIssue == SubscribeIssue.authRequired;
     return Container(

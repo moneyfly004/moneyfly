@@ -34,7 +34,6 @@ Future<void> _pump(WidgetTester tester, Widget page, Size size) async {
   await tester.pump(const Duration(milliseconds: 300));
 }
 
-/// 整页滚到底：让所有懒加载的行都建出来
 Future<void> _scrollAll(WidgetTester tester) async {
   final sc = find.byType(Scrollable).first;
   for (var i = 0; i < 40; i++) {

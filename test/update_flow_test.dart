@@ -331,5 +331,4 @@ void main() {
   });
 }
 
-/// 与实现一致的 sha256（crypto 包）
 String _sha256Hex(String s) => sha256.convert(s.codeUnits).toString();
