@@ -31,6 +31,11 @@ const _workDir = '/tmp/mf_tun_e2e/kernel_tun';
 const _apiPort = 19090;
 const _mixedPort = 17890;
 const _probeUrl = 'https://www.gstatic.com/generate_204';
+// 本机 LAN DNS 对 www.gstatic.com 会返回被污染的 220.181.174.34（实测），
+// 污染 IP 会让「TUN 是否自环」的 A/B 混入 DNS 因素；固定一个可用的 gstatic
+// 边缘 IP（SNI 仍是 www.gstatic.com，证书校验正常）只测数据面：
+// 不排除远端 IP 时它必然被 TUN 抓回自环，排除后应 204。
+const _probeResolve = 'www.gstatic.com:443:142.250.66.196';
 
 bool get _enabled =>
     Platform.environment['MONEYFLY_TUN_E2E'] == '1' && Platform.isMacOS;
@@ -72,6 +77,8 @@ Future<int> _directCode() async {
   final r = await _curl([
     '--noproxy',
     '*',
+    '--resolve',
+    _probeResolve,
     '-o',
     '/dev/null',
     '-w',
