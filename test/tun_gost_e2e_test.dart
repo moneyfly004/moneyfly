@@ -199,6 +199,16 @@ void main() {
         gostRelayPorts: GostWsRelay.instance.ports,
         gostExcludeAddress: excludes,
       );
+      // 修复组只让探针 IP 走 select，其余 DIRECT：App 真实配置有
+      // GEOSITE/GEOIP,CN 直连，不会把全部系统流量压进同一条 gost 中继；
+      // 本用例没有 geo 数据，用显式规则等价隔离（否则中继被系统流量淹没，
+      // 测到的是过载而不是自环修复）。
+      if (!_expectFail) {
+        cfg['rules'] = [
+          'IP-CIDR,142.250.66.196/32,select',
+          'MATCH,DIRECT',
+        ];
+      }
       final secret = cfg['secret']?.toString() ?? '';
       final tun = cfg['tun'] as Map;
       // ignore: avoid_print
