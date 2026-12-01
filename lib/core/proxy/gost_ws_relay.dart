@@ -282,7 +282,7 @@ class _RelayListener {
     ..idleTimeout = const Duration(seconds: 30);
   bool _closed = false;
   // 预连池目标数量：同时开多个网页时可并行取用，避免排队等新连接。
-  static const _spareTarget = 2;
+  static const _spareTarget = 3;
   final List<_Spare> _spares = [];
   int _spareWarming = 0;
 
