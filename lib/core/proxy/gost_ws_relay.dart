@@ -281,8 +281,10 @@ class _RelayListener {
     ..connectionTimeout = const Duration(seconds: 10)
     ..idleTimeout = const Duration(seconds: 30);
   bool _closed = false;
-  _Spare? _spare;
-  bool _spareWarming = false;
+  // 预连池目标数量：同时开多个网页时可并行取用，避免排队等新连接。
+  static const _spareTarget = 2;
+  final List<_Spare> _spares = [];
+  int _spareWarming = 0;
 
   int get port => _server.port;
 
@@ -297,13 +299,12 @@ class _RelayListener {
 
   Future<void> close() async {
     _closed = true;
-    final spare = _spare;
-    _spare = null;
-    if (spare != null) {
+    for (final sp in _spares) {
       try {
-        await spare.ws.close().timeout(const Duration(milliseconds: 300));
+        await sp.ws.close().timeout(const Duration(milliseconds: 300));
       } catch (_) {}
     }
+    _spares.clear();
     await _server.close();
     for (final ws in _websockets.toList()) {
       try {
@@ -333,43 +334,40 @@ class _RelayListener {
   }
 
   void _ensureSpare() {
-    if (_closed || _spareWarming || _spare != null) return;
-    _spareWarming = true;
-    unawaited(() async {
-      try {
-        final sp = await _openAuthed();
-        if (_closed) {
-          await sp.ws.close().timeout(const Duration(milliseconds: 300));
-          return;
+    if (_closed) return;
+    while (_spares.length + _spareWarming < _spareTarget) {
+      _spareWarming++;
+      unawaited(() async {
+        try {
+          final sp = await _openAuthed();
+          if (_closed) {
+            await sp.ws.close().timeout(const Duration(milliseconds: 300));
+            return;
+          }
+          _spares.add(sp);
+        } catch (e) {
+          AppLog.conn('gost relay「${spec.tag}」预热失败：$e');
+        } finally {
+          _spareWarming--;
         }
-        _spare = sp;
-      } catch (e) {
-        AppLog.conn('gost relay「${spec.tag}」预热失败：$e');
-      } finally {
-        _spareWarming = false;
-      }
-    }());
+      }());
+    }
   }
 
   Future<_Spare> _takeAuthed() async {
-    for (var i = 0; i < 2; i++) {
-      final sp = _spare;
-      if (sp != null) {
-        _spare = null;
-        if (sp.usable) {
-          _ensureSpare();
-          return sp;
-        }
-        try {
-          await sp.ws.close().timeout(const Duration(milliseconds: 200));
-        } catch (_) {}
-        continue;
+    while (_spares.isNotEmpty) {
+      final sp = _spares.removeAt(0);
+      if (sp.usable) {
+        _ensureSpare();
+        return sp;
       }
-      final fresh = await _openAuthed();
-      _ensureSpare();
-      return fresh;
+      try {
+        await sp.ws.close().timeout(const Duration(milliseconds: 200));
+      } catch (_) {}
     }
-    throw const _RelayFail('gost relay 预热连接不可用');
+    final fresh = await _openAuthed();
+    _ensureSpare();
+    return fresh;
   }
 
   Future<void> _handle(Socket local) async {
