@@ -21,6 +21,7 @@ import 'speed_probe_kernel.dart';
 import 'proxy_core_embedded.dart';
 import 'proxy_core_cli.dart';
 import 'mihomo_config.dart';
+import 'gost_ws_relay.dart';
 import 'system_proxy.dart';
 import 'tun_failure.dart';
 import '../../l10n/app_strings.dart';
@@ -59,6 +60,10 @@ Map<String, dynamic> _buildConfigInIsolate(Map<String, dynamic> args) {
     forceProxyDomains: (args['forceProxyDomains'] as List?)?.cast<String>() ?? const [],
     dnsNameservers: (args['dnsNameservers'] as List?)?.cast<String>() ?? const [],
     fakeIpFilterExtra: (args['fakeIpFilterExtra'] as List?)?.cast<String>() ?? const [],
+    // socks+gost 中继端口由主 isolate 分配（ServerSocket），compute isolate
+    // 只负责把端口写进配置
+    gostRelayPorts: (args['gostRelayPorts'] as Map?)?.map(
+        (k, v) => MapEntry(k.toString(), (v as num).toInt())),
   );
 }
 
@@ -825,6 +830,18 @@ class ConnectionController extends ChangeNotifier {
           ? true
           : await GeoAssets.materialize(preferDir: await _geoWorkDir());
       if (epoch != _epoch) return;
+      // socks+gost（Anycast）节点没有可直连的 socks5：必须在生成配置前把
+      // ws-socks5 中继起起来，配置里的 socks5 端口才是活的。启动失败时该节点
+      // 会被生成器跳过（其余节点照常连接）。
+      var gostRelayPorts = const <String, int>{};
+      if (nodes.any(GostWsRelay.isGost)) {
+        try {
+          gostRelayPorts = await GostWsRelay.instance.startAll(nodes);
+        } catch (e) {
+          AppLog.error('gost relay startAll 失败：$e');
+        }
+        if (epoch != _epoch) return;
+      }
       final cfg = await compute(_buildConfigInIsolate, {
         'proxies': [for (final n in nodes) n.raw],
         'selectedTag': current!.tag,
@@ -850,6 +867,7 @@ class ConnectionController extends ChangeNotifier {
         'forceProxyDomains': (settings['forceProxyDomains'] as List?)?.cast<String>() ?? const [],
         'dnsNameservers': (settings['dnsNameservers'] as List?)?.cast<String>() ?? const [],
         'fakeIpFilterExtra': (settings['fakeIpFilterExtra'] as List?)?.cast<String>() ?? const [],
+        'gostRelayPorts': gostRelayPorts,
       });
       await _core.start(cfg);
       if (epoch != _epoch) {
@@ -1659,6 +1677,8 @@ class ConnectionController extends ChangeNotifier {
     _wakeLockTimer?.cancel();
     // 测速专用内核是独立子进程：不显式收会变成孤儿（App 退出后仍占内存）
     unawaited(SpeedProbeKernel.instance.stop());
+    // 本地 ws-socks5 中继：退出时必须关掉监听，避免端口泄漏
+    unawaited(GostWsRelay.instance.stopAll());
     _core.dispose();
     super.dispose();
   }

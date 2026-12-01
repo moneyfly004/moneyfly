@@ -640,9 +640,19 @@ class SubscriptionService {
       final i = kv.indexOf('=');
       final k = i >= 0 ? kv.substring(0, i) : kv;
       final v = i >= 0 ? kv.substring(i + 1) : '';
-      params[Uri.decodeQueryComponent(k)] = Uri.decodeQueryComponent(v);
+      // 少数面板把 remarks 里的中文原样塞进 query（未百分号编码），
+      // decodeQueryComponent 会抛 Illegal percent encoding → 整条链接被丢。
+      params[_safeDecodeQuery(k)] = _safeDecodeQuery(v);
     }
     return params;
+  }
+
+  static String _safeDecodeQuery(String raw) {
+    try {
+      return Uri.decodeQueryComponent(raw);
+    } catch (_) {
+      return raw;
+    }
   }
 
   static String _safeDecode(String raw) {
@@ -903,41 +913,126 @@ class SubscriptionService {
 
   static ProxyNode? _parseSocks(String uri) {
     try {
-      final scheme = uri.startsWith('socks5://') ? 'socks5://' : 'socks://';
-      final without = uri.substring(scheme.length);
+      final sep = uri.indexOf('://');
+      final without = uri.substring(sep >= 0 ? sep + 3 : 'socks://'.length);
       final hash = without.indexOf('#');
-      final tag = hash >= 0 ? _safeDecode(without.substring(hash + 1)) : 'socks5';
-      final body = hash >= 0 ? without.substring(0, hash) : without;
-      final at = body.indexOf('@');
+      final bodyWithQuery = hash >= 0 ? without.substring(0, hash) : without;
+      final qm = bodyWithQuery.indexOf('?');
+      final body = qm >= 0 ? bodyWithQuery.substring(0, qm) : bodyWithQuery;
+      final rawQuery = qm >= 0 ? bodyWithQuery.substring(qm + 1) : '';
+      final q = rawQuery.isEmpty ? <String, String>{} : _queryParams(rawQuery);
+      // Shadowrocket 的 socks+gost 形态：
+      //   socks://b64(userinfo@host:port)?remarks=..&udp=1&gost=b64(json)
+      // 整段 body 是 base64，不能直接按明文 host:port 解析。
+      var main = body;
+      if (!main.contains('@')) {
+        final decoded = _b64DecodeLoose(main);
+        if (decoded != null && decoded.contains('@')) main = decoded;
+      }
+      final at = main.lastIndexOf('@');
       String? username;
       String? password;
       String host;
       int port;
       if (at >= 0) {
-        var cred = body.substring(0, at);
+        var cred = main.substring(0, at);
         if (cred.isNotEmpty) {
           if (!cred.contains(':')) {
-            cred = _b64DecodeLoose(cred) ?? cred;
+            final decoded = _b64DecodeLoose(cred);
+            if (decoded != null && decoded.contains(':')) cred = decoded;
           }
-          final sep = cred.indexOf(':');
-          username = sep > 0 ? cred.substring(0, sep) : cred;
-          password = sep >= 0 ? cred.substring(sep + 1) : '';
+          final c = cred.indexOf(':');
+          // 用户名里的冒号在链接里是 %3A（如 pro%3Au5798857）→ 必须先按
+          // 编码后的分隔符切开再解码，否则用户名会被截成 "pro"。
+          username = _safeDecode(c >= 0 ? cred.substring(0, c) : cred);
+          password = c >= 0 ? _safeDecode(cred.substring(c + 1)) : '';
         }
-        final hp = _hostPort(body.substring(at + 1).split('?').first);
+        final hp = _hostPort(main.substring(at + 1));
         if (hp == null) return null;
         host = hp.$1;
         port = hp.$2;
       } else {
-        final hp = _hostPort(body.split('?').first);
+        final hp = _hostPort(main);
         if (hp == null) return null;
         host = hp.$1;
         port = hp.$2;
+      }
+      if (host.isEmpty || port <= 0) return null;
+
+      // gost 参数拿**原始** query 值再 decodeComponent：通用 query 解码会把
+      // base64 里的 '+' 变成空格，导致 JSON 解不出来。
+      final gostRaw = _rawQueryValue(rawQuery, 'gost');
+      var gost = <String, dynamic>{};
+      if (gostRaw != null && gostRaw.isNotEmpty) {
+        String candidate;
+        try {
+          candidate = Uri.decodeComponent(gostRaw);
+        } catch (_) {
+          candidate = gostRaw;
+        }
+        final decoded = _b64DecodeLoose(candidate) ?? _b64DecodeLoose(gostRaw);
+        if (decoded != null) {
+          final obj = jsonDecode(decoded);
+          if (obj is Map) gost = Map<String, dynamic>.from(obj);
+        }
+      }
+
+      final gostPath = gost['path']?.toString() ?? '';
+      final gostHost = gost['host']?.toString() ?? '';
+      final gostRoute = gost['route']?.toString().toLowerCase() ?? '';
+      // host 缺省时回退到连接地址（gost 的 Host 头/SNI 与 server 相同）
+      final isGost = gostRaw != null &&
+          gostRaw.isNotEmpty &&
+          (gostHost.isNotEmpty || gostRoute == 'ws' || gostRoute == 'wss');
+      final wsHost = gostHost.isNotEmpty ? gostHost : host;
+      final tag = (hash >= 0
+              ? _safeDecode(without.substring(hash + 1))
+              : (q['remarks']?.trim().isNotEmpty == true
+                  ? q['remarks']!.trim()
+                  : null)) ??
+          (isGost ? 'socks+gost' : 'socks5');
+      if (isGost) {
+        final path = gostPath.isEmpty
+            ? '/'
+            : (gostPath.startsWith('/') ? gostPath : '/$gostPath');
+        final tls = gostRoute == 'wss' ||
+            gost['tls'] == true ||
+            gost['secure'] == true;
+        return ProxyNode(
+          tag: tag,
+          type: 'socks+gost',
+          server: host,
+          port: port,
+          username: username,
+          password: password,
+          tls: tls,
+          wsPath: path,
+          host: wsHost,
+          raw: {
+            'name': tag,
+            'type': 'socks+gost',
+            'server': host,
+            'port': port,
+            if (username != null && username.isNotEmpty) 'username': username,
+            if (password != null && password.isNotEmpty) 'password': password,
+            'udp': q['udp'] != '0',
+            'ws-opts': {
+              'path': path,
+              'headers': {'Host': wsHost},
+            },
+            'gost': {'path': path, 'host': wsHost, 'route': gostRoute},
+            if (tls) 'tls': true,
+            if (q['insecure'] == '1' || q['allowInsecure'] == '1')
+              'skip-cert-verify': true,
+          },
+        );
       }
       return ProxyNode(
         tag: tag,
         type: 'socks5',
         server: host,
         port: port,
+        username: username,
         password: password,
         raw: {
           'name': tag,
@@ -951,6 +1046,23 @@ class SubscriptionService {
     } catch (_) {
       return null;
     }
+  }
+
+  static String? _rawQueryValue(String rawQuery, String key) {
+    if (rawQuery.isEmpty) return null;
+    for (final kv in rawQuery.split('&')) {
+      final i = kv.indexOf('=');
+      final k = i >= 0 ? kv.substring(0, i) : kv;
+      String decodedKey;
+      try {
+        decodedKey = Uri.decodeQueryComponent(k);
+      } catch (_) {
+        decodedKey = k;
+      }
+      if (decodedKey != key) continue;
+      return i >= 0 ? kv.substring(i + 1) : '';
+    }
+    return null;
   }
 
   static ProxyNode? _parseHysteria2(String uri) {

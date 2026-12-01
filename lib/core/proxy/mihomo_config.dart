@@ -1,6 +1,8 @@
 import 'dart:math';
 
 import '../models/models.dart';
+import '../services/app_log.dart';
+import 'gost_ws_relay.dart';
 
 class MihomoConfigBuilder {
   static const _udpTlsTypes = {'hysteria', 'hysteria2', 'tuic'};
@@ -37,6 +39,9 @@ class MihomoConfigBuilder {
     bool useMrsRuleSet = false,
 
     bool tunFdInjected = false,
+    // socks+gost 节点的本地中继端口（tag → 127.0.0.1 端口）。配置生成在
+    // compute isolate 里跑，拿不到主 isolate 的 GostWsRelay 单例，必须显式传入
+    Map<String, int>? gostRelayPorts,
   }) {
     final secret = clashApiSecret ?? generateSecret();
     final mode = smartMode ? 'rule' : 'global';
@@ -53,7 +58,8 @@ class MihomoConfigBuilder {
         dnsMode == 'fake-ip' || (dnsMode != 'redir-host' && isTun);
 
     // 过滤掉面板伪节点（📢官网/⏰到期 等信息节点，server=baidu.com 等）
-    final built = buildProxyMaps(nodes, udpSkipCertVerify: udpSkipCertVerify);
+    final built = buildProxyMaps(nodes,
+        udpSkipCertVerify: udpSkipCertVerify, gostRelayPorts: gostRelayPorts);
     final proxies = built.proxies;
     final names = built.names;
 
@@ -203,6 +209,19 @@ class MihomoConfigBuilder {
         },
 
       // ===== 节点 =====
+      // socks+gost 的原始节点元数据：ProxyCore 启动内核前用它确保本地中继
+      // 真的在跑（_ 前缀不会写进 YAML，见 encode）
+      if (nodes.any(GostWsRelay.isGost))
+        '_gostRelayNodes': [
+          for (final n in nodes)
+            if (GostWsRelay.isGost(n))
+              {
+                ...n.raw,
+                'name': n.tag,
+                if (n.username != null) 'username': n.username,
+                if (n.password != null) 'password': n.password,
+              },
+        ],
       'proxies': proxies,
 
       // ===== 代理组 =====
@@ -267,7 +286,10 @@ class MihomoConfigBuilder {
 
   static ({List<Map<String, dynamic>> proxies, List<String> names})
       buildProxyMaps(List<ProxyNode> nodes,
-          {bool udpSkipCertVerify = true}) {
+          {bool udpSkipCertVerify = true,
+          Map<String, int>? gostRelayPorts}) {
+    // 没传端口时回退到本 isolate 的中继单例（同 isolate 的调用方/测试用）
+    final relayPorts = gostRelayPorts ?? GostWsRelay.instance.ports;
     // 过滤掉面板伪节点（📢官网/⏰到期 等信息节点，server=baidu.com 等）
     final validNodes =
         nodes.where((n) => n.server.isNotEmpty && n.port > 0).toList();
@@ -276,6 +298,24 @@ class MihomoConfigBuilder {
     final proxies = <Map<String, dynamic>>[];
     for (final n in validNodes) {
       if (!seen.add(n.tag)) continue;
+      // socks+gost（Anycast）：mihomo 不认 gost 参数，改指向本机 ws-socks5
+      // 中继。中继没起来时**不要**输出指向死端口的 socks5（否则内核能加载、
+      // 连接必超时），直接跳过该节点；连接路径会先 startAll 再生成配置。
+      if (GostWsRelay.isGost(n)) {
+        final relayPort = relayPorts[n.tag];
+        if (relayPort == null || relayPort <= 0) {
+          AppLog.error('gost 节点「${n.tag}」缺少本地中继端口，已从配置中跳过');
+          continue;
+        }
+        proxies.add({
+          'name': n.tag,
+          'type': 'socks5',
+          'server': '127.0.0.1',
+          'port': relayPort,
+          'udp': true,
+        });
+        continue;
+      }
       // raw 以订阅解析为准；关键字段缺失（如测试构造/解析遗漏）时用
       // ProxyNode 字段兜底，保证内核能加载
       // （mihomo 对缺必填字段的节点直接报错：missing type / unset fields）
@@ -336,7 +376,9 @@ class MihomoConfigBuilder {
     }
     return (
       proxies: proxies,
-      names: [for (final n in validNodes) n.tag],
+      // 以真正写进配置的节点为准（gost 中继缺失时会被跳过，名字也不能留在
+      // 代理组里，否则 mihomo 报 "proxy not found"）
+      names: [for (final p in proxies) p['name'].toString()],
     );
   }
 
@@ -421,12 +463,16 @@ class MihomoConfigBuilder {
     String logLevel = 'warning',
     bool udpSkipCertVerify = true,
     Set<String>? onlyTags,
+    Map<String, int>? gostRelayPorts,
   }) {
     final secret = clashApiSecret ?? generateSecret();
     final pool = onlyTags == null
         ? nodes
         : nodes.where((n) => onlyTags.contains(n.tag)).toList();
-    final proxies = buildProxyMaps(pool, udpSkipCertVerify: udpSkipCertVerify).proxies;
+    final proxies = buildProxyMaps(pool,
+            udpSkipCertVerify: udpSkipCertVerify,
+            gostRelayPorts: gostRelayPorts)
+        .proxies;
     final nameservers =
         dnsNameservers.isNotEmpty ? dnsNameservers : <String>[dns];
     return <String, dynamic>{

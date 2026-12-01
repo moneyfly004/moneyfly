@@ -9,6 +9,7 @@ import '../models/models.dart';
 import '../services/app_log.dart';
 import 'kernel_delay_api.dart';
 import 'mihomo_config.dart';
+import 'gost_ws_relay.dart';
 import 'proxy_core_cli.dart';
 
 class KernelProbeException implements Exception {
@@ -117,6 +118,17 @@ class SpeedProbeKernel {
 
     // 端口：bind(0) 让系统给一个当前空闲端口，再立刻释放交给内核。
     // 比"猜 9091"可靠：不会踩用户改过的 clashApiPort，也不会踩别的软件占用的端口。
+    // socks+gost 节点也要有本地中继端口才能被探测内核加载。prune:false ——
+    // 连接中的内核可能正用着别的中继，测速不能把它们关掉（同 tag 的目标不变
+    // 时 start 直接复用已有监听）。
+    var gostRelayPorts = const <String, int>{};
+    if (nodes.any(GostWsRelay.isGost)) {
+      try {
+        gostRelayPorts =
+            await GostWsRelay.instance.startAll(nodes, prune: false);
+      } catch (_) {}
+    }
+
     final port = await _pickFreePort();
     _port = port;
     final cfg = MihomoConfigBuilder.buildProbe(
@@ -124,6 +136,7 @@ class SpeedProbeKernel {
       controllerPort: port,
       onlyTags: onlyTags,
       logLevel: logLevel,
+      gostRelayPorts: gostRelayPorts,
     );
     _secret = cfg['_clashApiSecret']?.toString() ?? '';
     cfg.remove('_clashApiPort');

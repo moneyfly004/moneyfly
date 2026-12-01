@@ -9,6 +9,7 @@ import 'proxy_core.dart';
 import 'geo_assets.dart';
 import 'kernel_delay_api.dart';
 import 'mihomo_config.dart';
+import 'gost_ws_relay.dart';
 import 'system_proxy.dart';
 import '../platform/mac_tun_helper.dart';
 import 'tun_failure.dart';
@@ -264,6 +265,12 @@ class ProxyCoreCli extends ProxyCore {
     // 桌面端兜底：清理上次异常退出残留的僵尸内核（避免端口/cache 锁冲突）。
     // 只收真孤儿 —— 父进程还活着的内核属于别的实例，杀了就是「好好的突然断线」。
     await killStaleKernels(livePid: _proc?.pid);
+    // socks+gost 本地中继：内核启动前确认全部在监听（端口会回填进 config）
+    try {
+      await GostWsRelay.instance.ensureFromConfig(config);
+    } catch (e) {
+      AppLog.error('gost relay ensure failed: $e');
+    }
     // 把内核日志落盘路径写进 app_log：用户导出 app_log 时能顺着找到完整内核输出
     KernelLog.announcePaths();
 
@@ -462,6 +469,8 @@ class ProxyCoreCli extends ProxyCore {
         manageSystemProxy ? SystemProxyManager.restore() : Future.value();
 
     await Future.wait([killFut, restoreFut]);
+    // 内核已停：ws-socks5 中继的本地监听一并收掉，避免端口泄漏
+    await GostWsRelay.instance.stopAll();
     // sudo 启动时：root 内核的优雅关闭会被 App 的 API 长连接拖住（10s 不释放
     // 9090），必须 SIGKILL 强杀；普通内核同样 SIGKILL 兜底。
     if (_launchedViaSudo && _kernelDir != null) {

@@ -9,6 +9,7 @@ import '../../l10n/app_strings.dart';
 import '../services/app_log.dart';
 import '../services/permission_service.dart';
 import 'mihomo_config.dart';
+import 'gost_ws_relay.dart';
 import 'kernel_delay_api.dart';
 import 'native_start_failure.dart';
 import 'proxy_core.dart';
@@ -89,6 +90,12 @@ class ProxyCoreEmbedded extends ProxyCore {
     if (clashSecret.isNotEmpty) {
       _api.options.headers['Authorization'] = 'Bearer $clashSecret';
     }
+    // socks+gost 本地中继：内核启动前确认全部在监听（端口会回填进 config）。
+    // Android 内核跑在 App 进程内，127.0.0.1 直通；iOS 扩展与 App 共享设备
+    // 回环，App 被挂起时中继会停摆（见已知限制）。
+    try {
+      await GostWsRelay.instance.ensureFromConfig(config);
+    } catch (_) {}
     // 序列化为 mihomo YAML（原生 libmihomo 只吃 Clash YAML）
     final configYaml = MihomoConfigBuilder.encode(config);
     final needTun = tunMode != 'off';
@@ -354,6 +361,7 @@ class ProxyCoreEmbedded extends ProxyCore {
         await Future.delayed(const Duration(milliseconds: 150));
       }
     } catch (_) {}
+    await GostWsRelay.instance.stopAll();
   }
 
   @override

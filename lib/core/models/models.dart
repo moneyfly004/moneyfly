@@ -491,6 +491,7 @@ class ProxyNode {
   final String? uuid;
   final String? cipher;
   final String? password;
+  final String? username;
   final bool? tls;
   final String? sni;
   final String? network;
@@ -511,6 +512,7 @@ class ProxyNode {
     this.uuid,
     this.cipher,
     this.password,
+    this.username,
     this.tls,
     this.sni,
     this.network,
@@ -532,6 +534,7 @@ class ProxyNode {
         uuid: uuid,
         cipher: cipher,
         password: password,
+        username: username,
         tls: tls,
         sni: sni,
         network: network,
@@ -691,6 +694,7 @@ class ProxyNode {
       uuid: m['uuid']?.toString(),
       cipher: m['cipher']?.toString(),
       password: m['password']?.toString(),
+      username: m['username']?.toString(),
       tls: m['tls'] == true,
       sni: m['servername']?.toString() ?? m['sni']?.toString(),
       network: m['network']?.toString(),
