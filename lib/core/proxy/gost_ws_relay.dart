@@ -261,6 +261,15 @@ class _RelaySpec {
   }
 }
 
+class _Spare {
+  _Spare(this.ws, this.reader);
+
+  final WebSocket ws;
+  final _ByteReader reader;
+
+  bool get usable => ws.readyState == WebSocket.open;
+}
+
 class _RelayListener {
   _RelayListener(this._server, this.spec);
 
@@ -272,6 +281,8 @@ class _RelayListener {
     ..connectionTimeout = const Duration(seconds: 10)
     ..idleTimeout = const Duration(seconds: 30);
   bool _closed = false;
+  _Spare? _spare;
+  bool _spareWarming = false;
 
   int get port => _server.port;
 
@@ -286,6 +297,13 @@ class _RelayListener {
 
   Future<void> close() async {
     _closed = true;
+    final spare = _spare;
+    _spare = null;
+    if (spare != null) {
+      try {
+        await spare.ws.close().timeout(const Duration(milliseconds: 300));
+      } catch (_) {}
+    }
     await _server.close();
     for (final ws in _websockets.toList()) {
       try {
@@ -299,6 +317,59 @@ class _RelayListener {
       } catch (_) {}
     }
     _client.close(force: true);
+  }
+
+  // ---- WebSocket 预连池 ----
+  // gost 链路每个新连接都要付出「WS 升级 + 远端 SOCKS5 认证」两次 RTT。
+  // 这里提前把一条连接开好并完成认证，本地连接到来时直接取用；取用后异步补一条。
+  Future<_Spare> _openAuthed() async {
+    final ws = await _openWebSocket();
+    final wr = _ByteReader(
+      ws.map<List<int>>((e) => e is String ? utf8.encode(e) : e as List<int>),
+    );
+    await _remoteHandshake(ws, wr);
+    _websockets.add(ws);
+    return _Spare(ws, wr);
+  }
+
+  void _ensureSpare() {
+    if (_closed || _spareWarming || _spare != null) return;
+    _spareWarming = true;
+    unawaited(() async {
+      try {
+        final sp = await _openAuthed();
+        if (_closed) {
+          await sp.ws.close().timeout(const Duration(milliseconds: 300));
+          return;
+        }
+        _spare = sp;
+      } catch (e) {
+        AppLog.conn('gost relay「${spec.tag}」预热失败：$e');
+      } finally {
+        _spareWarming = false;
+      }
+    }());
+  }
+
+  Future<_Spare> _takeAuthed() async {
+    for (var i = 0; i < 2; i++) {
+      final sp = _spare;
+      if (sp != null) {
+        _spare = null;
+        if (sp.usable) {
+          _ensureSpare();
+          return sp;
+        }
+        try {
+          await sp.ws.close().timeout(const Duration(milliseconds: 200));
+        } catch (_) {}
+        continue;
+      }
+      final fresh = await _openAuthed();
+      _ensureSpare();
+      return fresh;
+    }
+    throw const _RelayFail('gost relay 预热连接不可用');
   }
 
   Future<void> _handle(Socket local) async {
@@ -315,13 +386,10 @@ class _RelayListener {
         local.add([0x05, 0xFF]);
         return;
       }
-      // 远端 gost 的 socks5 需要用户名/密码认证，先自己完成远端握手
-      ws = await _openWebSocket();
-      _websockets.add(ws);
-      final wr = _ByteReader(
-        ws.map<List<int>>((e) => e is String ? utf8.encode(e) : e as List<int>),
-      );
-      await _remoteHandshake(ws, wr);
+      // 远端 gost 的 socks5 需要用户名/密码认证：优先取预连池里已认证好的连接
+      final sp = await _takeAuthed();
+      ws = sp.ws;
+      final wr = sp.reader;
       local.add(const [0x05, 0x00]);
       await local.flush();
       // 本地 CONNECT 请求原样转给远端（域名解析交给远端），再回传应答
