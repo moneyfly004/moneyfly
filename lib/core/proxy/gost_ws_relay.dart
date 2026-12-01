@@ -28,13 +28,64 @@ class GostWsRelay {
 
   // tag → 本地端口快照。配置生成在 compute isolate 里跑，拿不到本 isolate 的
   // 单例状态，所以调用方必须把这个 map 传进去（见 MihomoConfigBuilder）。
-  Map<String, int> get ports =>
-      {for (final e in _listeners.entries) e.key: e.value.port};
+  Map<String, int> get ports => {
+    for (final e in _listeners.entries) e.key: e.value.port,
+  };
 
   bool get isRunning => _listeners.isNotEmpty;
 
-  Future<Map<String, int>> startAll(Iterable<ProxyNode> nodes,
-      {bool prune = true}) async {
+  // 中继必须直连的远端真实 IP（mihomo tun.route-exclude-address 用 /32）。
+  // 去重：任播节点可能解析到同一个 IP。
+  List<String> get excludeAddresses {
+    final out = <String>{};
+    for (final l in _listeners.values) {
+      for (final ip in l.spec.resolvedIps) {
+        if (!_isFakeIp(ip)) out.add('$ip/32');
+      }
+    }
+    return out.toList(growable: false);
+  }
+
+  // TUN 启动前把远端域名解析成真实 IPv4。顺序很重要：TUN 的 dns-hijack +
+  // fake-ip 生效后，系统解析会返回 198.18.x.x，中继拿它建连就会自环。
+  static Future<List<String>> resolveForTun(String host) async {
+    if (host.isEmpty) return const [];
+    final literal = InternetAddress.tryParse(host);
+    if (literal != null) {
+      // ipv6 不参与：TUN 配置固定 ipv6:false，排除项也按 /32 写
+      if (literal.type != InternetAddressType.IPv4) return const [];
+      return _isFakeIp(host) ? const [] : [host];
+    }
+    try {
+      final list = await InternetAddress.lookup(
+        host,
+        type: InternetAddressType.IPv4,
+      ).timeout(const Duration(seconds: 4));
+      final out = <String>{};
+      for (final a in list) {
+        if (a.type != InternetAddressType.IPv4) continue;
+        // TUN 已生效时系统 DNS 返回 fake-ip：不是真实可达地址，不能直连
+        if (_isFakeIp(a.address)) continue;
+        out.add(a.address);
+      }
+      return out.toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  // 198.18.0.0/16 是 mihomo 默认 fake-ip 段，不是可路由的真实地址。
+  static bool _isFakeIp(String ip) {
+    final a = InternetAddress.tryParse(ip);
+    if (a == null || a.type != InternetAddressType.IPv4) return false;
+    final b = a.rawAddress;
+    return b.length == 4 && b[0] == 198 && b[1] == 18;
+  }
+
+  Future<Map<String, int>> startAll(
+    Iterable<ProxyNode> nodes, {
+    bool prune = true,
+  }) async {
     final wanted = <String, ProxyNode>{};
     for (final n in nodes) {
       if (!isGost(n)) continue;
@@ -60,19 +111,24 @@ class GostWsRelay {
       AppLog.error('gost relay: 节点「${node.tag}」缺少 server/port，跳过');
       return null;
     }
+    // 先解析（调用方保证此时 TUN 尚未生效，DNS 是真实的）。
+    if (spec.resolvedIps.isEmpty) {
+      spec.resolvedIps = await resolveForTun(spec.server);
+    }
     final existing = _listeners[node.tag];
     if (existing != null && existing.spec.sameTarget(spec)) {
       return existing.port;
     }
     if (existing != null) await _stopOne(node.tag);
     try {
-      final server =
-          await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
       final listener = _RelayListener(server, spec);
       _listeners[node.tag] = listener;
       listener.serve();
-      AppLog.conn('gost relay「${node.tag}」127.0.0.1:${server.port} → '
-          '${spec.tls ? 'wss' : 'ws'}://${spec.server}:${spec.port}${spec.path}');
+      AppLog.conn(
+        'gost relay「${node.tag}」127.0.0.1:${server.port} → '
+        '${spec.tls ? 'wss' : 'ws'}://${spec.server}:${spec.port}${spec.path}',
+      );
       return server.port;
     } catch (e) {
       AppLog.error('gost relay 启动失败（${node.tag}）：$e');
@@ -111,6 +167,25 @@ class GostWsRelay {
         if (np != null && np > 0) p['port'] = np;
       }
     }
+    // 中继若是在这里才补起来的，配置生成时还没拿到 IP → TUN 排除项会漏，
+    // 中继仍会被 TUN 抓回自环。把最终 IP 合并回配置再交给内核（幂等）。
+    _mergeTunExclude(config);
+  }
+
+  // 只在 auto-route=true 时有效：fd 注入（iOS/Android）由系统下发路由，
+  // 内核不建路由表，写了也不会生效。
+  void _mergeTunExclude(Map<String, dynamic> config) {
+    final tun = config['tun'];
+    if (tun is! Map) return;
+    if (tun['enable'] != true || tun['auto-route'] != true) return;
+    final ips = excludeAddresses;
+    if (ips.isEmpty) return;
+    final merged = <String>{
+      if (tun['route-exclude-address'] is List)
+        for (final e in tun['route-exclude-address'] as List) e.toString(),
+      ...ips,
+    };
+    tun['route-exclude-address'] = merged.toList(growable: false);
   }
 
   Future<void> stopAll() async {
@@ -142,6 +217,9 @@ class _RelaySpec {
   final String pass;
   final bool tls;
   final bool insecure;
+
+  /// TUN 启动前解析出的真实 IPv4（TUN 开启后 DNS 返回 fake-ip，必须用真实 IP 直连）。
+  List<String> resolvedIps = const [];
 
   static _RelaySpec? fromNode(ProxyNode n) {
     if (n.server.isEmpty || n.port <= 0) return null;
@@ -198,10 +276,12 @@ class _RelayListener {
   int get port => _server.port;
 
   void serve() {
-    _client.badCertificateCallback =
-        (cert, host, p) => spec.insecure;
-    _server.listen((s) => unawaited(_handle(s)),
-        onError: (_) {}, cancelOnError: false);
+    _client.badCertificateCallback = (cert, host, p) => spec.insecure;
+    _server.listen(
+      (s) => unawaited(_handle(s)),
+      onError: (_) {},
+      cancelOnError: false,
+    );
   }
 
   Future<void> close() async {
@@ -239,7 +319,8 @@ class _RelayListener {
       ws = await _openWebSocket();
       _websockets.add(ws);
       final wr = _ByteReader(
-          ws.map<List<int>>((e) => e is String ? utf8.encode(e) : e as List<int>));
+        ws.map<List<int>>((e) => e is String ? utf8.encode(e) : e as List<int>),
+      );
       await _remoteHandshake(ws, wr);
       local.add(const [0x05, 0x00]);
       await local.flush();
@@ -254,16 +335,24 @@ class _RelayListener {
         return;
       }
       await Future.wait([
-        _pump(reader, ws.add, onDone: () async {
-          try {
-            await ws!.close();
-          } catch (_) {}
-        }),
-        _pump(wr, local.add, onDone: () async {
-          try {
-            await local.flush();
-          } catch (_) {}
-        }),
+        _pump(
+          reader,
+          ws.add,
+          onDone: () async {
+            try {
+              await ws!.close();
+            } catch (_) {}
+          },
+        ),
+        _pump(
+          wr,
+          local.add,
+          onDone: () async {
+            try {
+              await local.flush();
+            } catch (_) {}
+          },
+        ),
       ]);
     } catch (e) {
       if (e is! _RelayFail && e is! _RelayClosed && !_closed) {
@@ -290,24 +379,34 @@ class _RelayListener {
       spec.server,
     ];
     Object? lastError;
-    for (final host in {...hosts}) {
+    final vhost = spec.wsHost.isNotEmpty ? spec.wsHost : spec.server;
+    final candidates = <String>[
+      ...spec.resolvedIps,
+      ...{...hosts}.where((h) => !spec.resolvedIps.contains(h)),
+    ];
+    for (final host in candidates) {
       final uri = Uri.parse('$scheme://$host:${spec.port}${spec.path}');
       final headers = <String, dynamic>{
         if (spec.authHeader.isNotEmpty) 'Authorization': spec.authHeader,
-        // 只有 Host 与 URL 主机不同才显式设置（vhost/SNI 分离的节点）
-        if (spec.wsHost.isNotEmpty && spec.wsHost != host) 'Host': spec.wsHost,
+        if (vhost.isNotEmpty) 'Host': vhost,
       };
       try {
-        return await WebSocket.connect(uri.toString(),
-            headers: headers, customClient: _client);
+        return await WebSocket.connect(
+          uri.toString(),
+          headers: headers,
+          customClient: _client,
+        );
       } catch (e) {
         lastError = e;
         // 某些平台不允许覆盖 Host，去掉重试一次（IP 直连的节点本就不需要）
         if (headers.containsKey('Host')) {
           headers.remove('Host');
           try {
-            return await WebSocket.connect(uri.toString(),
-                headers: headers, customClient: _client);
+            return await WebSocket.connect(
+              uri.toString(),
+              headers: headers,
+              customClient: _client,
+            );
           } catch (e2) {
             lastError = e2;
           }
@@ -365,8 +464,11 @@ class _RelayListener {
     }
   }
 
-  Future<void> _pump(_ByteReader r, void Function(List<int>) sink,
-      {required Future<void> Function() onDone}) async {
+  Future<void> _pump(
+    _ByteReader r,
+    void Function(List<int>) sink, {
+    required Future<void> Function() onDone,
+  }) async {
     try {
       if (r.buffered.isNotEmpty) sink(r.buffered);
       while (await r.next()) {
@@ -384,7 +486,7 @@ class _RelayListener {
 // 不能丢（mihomo 常把 greeting 与 CONNECT 一次写出来）。
 class _ByteReader {
   _ByteReader(Stream<List<int>> stream)
-      : _it = StreamIterator<List<int>>(stream);
+    : _it = StreamIterator<List<int>>(stream);
 
   final StreamIterator<List<int>> _it;
   final List<int> _pending = [];

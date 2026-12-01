@@ -12,7 +12,9 @@ class MihomoConfigBuilder {
   static String generateSecret() {
     final rng = Random.secure();
     return List.generate(
-        16, (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+      16,
+      (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
   }
 
   static Map<String, dynamic> build({
@@ -42,6 +44,8 @@ class MihomoConfigBuilder {
     // socks+gost 节点的本地中继端口（tag → 127.0.0.1 端口）。配置生成在
     // compute isolate 里跑，拿不到主 isolate 的 GostWsRelay 单例，必须显式传入
     Map<String, int>? gostRelayPorts,
+
+    List<String> gostExcludeAddress = const [],
   }) {
     final secret = clashApiSecret ?? generateSecret();
     final mode = smartMode ? 'rule' : 'global';
@@ -51,22 +55,27 @@ class MihomoConfigBuilder {
     // App 因此误判「已连接」并把系统代理指向死端口 → 整机断网且无提示。
     final ports = _sanitizePorts(localPort, clashApiPort);
     // TUN 栈白名单：非法值会让内核 fatal 退出（Parse config error: invalid tun stack）
-    final stack =
-        const {'system', 'gvisor', 'mixed'}.contains(tunStack) ? tunStack : 'gvisor';
+    final stack = const {'system', 'gvisor', 'mixed'}.contains(tunStack)
+        ? tunStack
+        : 'gvisor';
     // fake-ip 生效条件：显式选择，或 auto 且走 TUN（桌面 auto 保持传统解析）
     final useFakeIp =
         dnsMode == 'fake-ip' || (dnsMode != 'redir-host' && isTun);
 
     // 过滤掉面板伪节点（📢官网/⏰到期 等信息节点，server=baidu.com 等）
-    final built = buildProxyMaps(nodes,
-        udpSkipCertVerify: udpSkipCertVerify, gostRelayPorts: gostRelayPorts);
+    final built = buildProxyMaps(
+      nodes,
+      udpSkipCertVerify: udpSkipCertVerify,
+      gostRelayPorts: gostRelayPorts,
+    );
     final proxies = built.proxies;
     final names = built.names;
 
     // select 组默认选中项放列表首位 —— mihomo 的 select 组启动时选中
     // proxies 列表第一项（无 YAML 指定选中的字段），保证重启后线路不丢
-    final defaultNode =
-        names.contains(selectedTag) ? selectedTag : (names.isNotEmpty ? names.first : null);
+    final defaultNode = names.contains(selectedTag)
+        ? selectedTag
+        : (names.isNotEmpty ? names.first : null);
     final selectMembers = <String>[
       ?defaultNode,
       for (final n in names)
@@ -113,8 +122,9 @@ class MihomoConfigBuilder {
     ];
 
     // 主 DNS 列表：显式传入的非空列表优先；否则回退单值 dns（兼容旧配置）
-    final nameservers =
-        dnsNameservers.isNotEmpty ? dnsNameservers : <String>[dns];
+    final nameservers = dnsNameservers.isNotEmpty
+        ? dnsNameservers
+        : <String>[dns];
 
     final cfg = <String, dynamic>{
       // ===== 元数据（ProxyCore 读取后剥离，不写入配置文件）=====
@@ -158,8 +168,12 @@ class MihomoConfigBuilder {
         'enable': true,
         'parse-pure-ip': true,
         'sniff': {
-          'HTTP': {'ports': [80, 8080, 8880]},
-          'TLS': {'ports': [443, 8443]},
+          'HTTP': {
+            'ports': [80, 8080, 8880],
+          },
+          'TLS': {
+            'ports': [443, 8443],
+          },
         },
       },
 
@@ -227,11 +241,7 @@ class MihomoConfigBuilder {
       // ===== 代理组 =====
       // select：智能模式路由终点（规则 MATCH,select）。含 DIRECT 备用。
       'proxy-groups': [
-        {
-          'name': 'select',
-          'type': 'select',
-          'proxies': selectMembers,
-        },
+        {'name': 'select', 'type': 'select', 'proxies': selectMembers},
         // GLOBAL 组由内核内置（全部节点 + DIRECT），无需在 YAML 声明；
         // 全局模式(mode=global)时流量自动走 GLOBAL，切节点用 PUT /proxies/GLOBAL
       ],
@@ -269,14 +279,17 @@ class MihomoConfigBuilder {
         // 只在规则层直连（旧行为）时，局域网包仍要先被 TUN 抓进去再靠规则绕回，
         // 对 NAS / 网络打印机 / mDNS、SSDP 局域网发现、局域网联机这类场景会变慢
         // 甚至找不到设备。bypassLan=false（用户明确要局域网走代理）时不排除。
-        if (bypassLan && tunAutoRoute)
-          'route-exclude-address': const [
-            '127.0.0.0/8', // 回环（内核 API / 本机服务必须直连可达）
-            '10.0.0.0/8',
-            '172.16.0.0/12',
-            '192.168.0.0/16',
-            '169.254.0.0/16', // link-local
-            '224.0.0.0/4', // 组播（mDNS/SSDP）
+        if (tunAutoRoute && (bypassLan || gostExcludeAddress.isNotEmpty))
+          'route-exclude-address': [
+            ...gostExcludeAddress,
+            if (bypassLan) ...const [
+              '127.0.0.0/8', // 回环（内核 API / 本机服务必须直连可达）
+              '10.0.0.0/8',
+              '172.16.0.0/12',
+              '192.168.0.0/16',
+              '169.254.0.0/16', // link-local
+              '224.0.0.0/4', // 组播（mDNS/SSDP）
+            ],
           ],
       };
     }
@@ -285,14 +298,17 @@ class MihomoConfigBuilder {
   }
 
   static ({List<Map<String, dynamic>> proxies, List<String> names})
-      buildProxyMaps(List<ProxyNode> nodes,
-          {bool udpSkipCertVerify = true,
-          Map<String, int>? gostRelayPorts}) {
+  buildProxyMaps(
+    List<ProxyNode> nodes, {
+    bool udpSkipCertVerify = true,
+    Map<String, int>? gostRelayPorts,
+  }) {
     // 没传端口时回退到本 isolate 的中继单例（同 isolate 的调用方/测试用）
     final relayPorts = gostRelayPorts ?? GostWsRelay.instance.ports;
     // 过滤掉面板伪节点（📢官网/⏰到期 等信息节点，server=baidu.com 等）
-    final validNodes =
-        nodes.where((n) => n.server.isNotEmpty && n.port > 0).toList();
+    final validNodes = nodes
+        .where((n) => n.server.isNotEmpty && n.port > 0)
+        .toList();
     // 去重（同名节点 mihomo 会静默覆盖，App 侧依赖 tag 唯一做测速/切换）
     final seen = <String>{};
     final proxies = <Map<String, dynamic>>[];
@@ -469,12 +485,14 @@ class MihomoConfigBuilder {
     final pool = onlyTags == null
         ? nodes
         : nodes.where((n) => onlyTags.contains(n.tag)).toList();
-    final proxies = buildProxyMaps(pool,
-            udpSkipCertVerify: udpSkipCertVerify,
-            gostRelayPorts: gostRelayPorts)
-        .proxies;
-    final nameservers =
-        dnsNameservers.isNotEmpty ? dnsNameservers : <String>[dns];
+    final proxies = buildProxyMaps(
+      pool,
+      udpSkipCertVerify: udpSkipCertVerify,
+      gostRelayPorts: gostRelayPorts,
+    ).proxies;
+    final nameservers = dnsNameservers.isNotEmpty
+        ? dnsNameservers
+        : <String>[dns];
     return <String, dynamic>{
       '_clashApiPort': controllerPort,
       '_clashApiSecret': secret,
@@ -490,10 +508,7 @@ class MihomoConfigBuilder {
       'tcp-concurrent': false,
       'geo-auto-update': false,
       // 探测地址是域名时内核要自己解析；不配 fallback（国内直连被墙）
-      'dns': {
-        'enable': true,
-        'nameserver': nameservers,
-      },
+      'dns': {'enable': true, 'nameserver': nameservers},
       'proxies': proxies,
       // 无节点时也给一条可解析的规则，内核照常起来（延迟测试会全部失败，
       // 调用方按失败如实展示）
@@ -502,7 +517,9 @@ class MihomoConfigBuilder {
   }
 
   static ({int localPort, int clashApiPort}) _sanitizePorts(
-      int localPort, int clashApiPort) {
+    int localPort,
+    int clashApiPort,
+  ) {
     int fix(int v, int fallback) => (v >= 1024 && v <= 65535) ? v : fallback;
     final lp = fix(localPort, 2080);
     var ap = fix(clashApiPort, 9090);
@@ -531,7 +548,8 @@ class MihomoConfigBuilder {
     // _tunMode），防御性兜底：任何调用方直接 encode 都不会把它们写进 YAML
     // （ProxyCore 启动前仍会 remove 并读取这些值）
     final filtered = Map<String, dynamic>.fromEntries(
-        cfg.entries.where((e) => !e.key.startsWith('_')));
+      cfg.entries.where((e) => !e.key.startsWith('_')),
+    );
     _writeYaml(buf, filtered, 0);
     return buf.toString();
   }
@@ -574,8 +592,14 @@ class MihomoConfigBuilder {
     // 必须加引号，否则 YAML 会把它解析成 number/bool 而改变类型。
     final plainSafe = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_./-]*$').hasMatch(s);
     final looksLikeNumber = num.tryParse(s) != null;
-    final looksLikeBool = s == 'true' || s == 'false' || s == 'yes' ||
-        s == 'no' || s == 'null' || s == 'on' || s == 'off';
+    final looksLikeBool =
+        s == 'true' ||
+        s == 'false' ||
+        s == 'yes' ||
+        s == 'no' ||
+        s == 'null' ||
+        s == 'on' ||
+        s == 'off';
     if (!plainSafe || looksLikeNumber || looksLikeBool) {
       return '"${_escapeYamlDoubleQuoted(s)}"';
     }

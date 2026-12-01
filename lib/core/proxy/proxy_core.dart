@@ -57,13 +57,19 @@ Map<String, dynamic> _buildConfigInIsolate(Map<String, dynamic> args) {
     udpSkipCertVerify: args['udpSkipCertVerify'] != false,
     bypassDomains: (args['bypassDomains'] as List?)?.cast<String>() ?? const [],
     // 「必须走代理」名单（内置默认在生成器里，这里只传用户追加的）
-    forceProxyDomains: (args['forceProxyDomains'] as List?)?.cast<String>() ?? const [],
-    dnsNameservers: (args['dnsNameservers'] as List?)?.cast<String>() ?? const [],
-    fakeIpFilterExtra: (args['fakeIpFilterExtra'] as List?)?.cast<String>() ?? const [],
+    forceProxyDomains:
+        (args['forceProxyDomains'] as List?)?.cast<String>() ?? const [],
+    dnsNameservers:
+        (args['dnsNameservers'] as List?)?.cast<String>() ?? const [],
+    fakeIpFilterExtra:
+        (args['fakeIpFilterExtra'] as List?)?.cast<String>() ?? const [],
     // socks+gost 中继端口由主 isolate 分配（ServerSocket），compute isolate
     // 只负责把端口写进配置
     gostRelayPorts: (args['gostRelayPorts'] as Map?)?.map(
-        (k, v) => MapEntry(k.toString(), (v as num).toInt())),
+      (k, v) => MapEntry(k.toString(), (v as num).toInt()),
+    ),
+    gostExcludeAddress:
+        (args['gostExcludeAddress'] as List?)?.cast<String>() ?? const [],
   );
 }
 
@@ -75,7 +81,15 @@ int _asPort(dynamic v, int fallback) {
 
 enum _SwitchPolicy { none, best, auto }
 
-enum ConnStatus { disconnected, disconnecting, testing, connecting, connected, reconnecting, error }
+enum ConnStatus {
+  disconnected,
+  disconnecting,
+  testing,
+  connecting,
+  connected,
+  reconnecting,
+  error,
+}
 
 class SpeedSnapshot {
   const SpeedSnapshot({this.upMbps = 0, this.downMbps = 0});
@@ -92,8 +106,11 @@ abstract class ProxyCore {
 
   Future<void> switchNode(String tag);
 
-  Future<int> testNodeDelay(String tag,
-      {Duration timeout = const Duration(seconds: 5), String? url});
+  Future<int> testNodeDelay(
+    String tag, {
+    Duration timeout = const Duration(seconds: 5),
+    String? url,
+  });
 
   Future<void> setKernelLogLevel(String level) async {}
 
@@ -138,11 +155,7 @@ enum AutoConnectOutcome {
   blocked,
 }
 
-enum CrashRecoveryAction {
-  recover,
-
-  giveUp,
-}
+enum CrashRecoveryAction { recover, giveUp }
 
 CrashRecoveryAction decideCrashRecovery({
   required bool autoReconnect,
@@ -159,7 +172,6 @@ CrashRecoveryAction decideCrashRecovery({
       ? CrashRecoveryAction.recover
       : CrashRecoveryAction.giveUp;
 }
-
 
 class ConnectionController extends ChangeNotifier {
   ConnectionController._() {
@@ -257,7 +269,8 @@ class ConnectionController extends ChangeNotifier {
         .where((n) => (n.countryCode?.toUpperCase() ?? 'XX') == cc)
         .toList();
     if (candidates.isEmpty) return false;
-    final best = SpeedTester.selectBest(candidates) ??
+    final best =
+        SpeedTester.selectBest(candidates) ??
         candidates.firstWhere((n) => n.online, orElse: () => candidates.first);
     pinnedTag = null;
     lockedCountry = cc;
@@ -267,18 +280,18 @@ class ConnectionController extends ChangeNotifier {
   }
 
   Future<void> _enqueueSettingsWrite(
-      void Function(Map<String, dynamic>) mutate) async {
+    void Function(Map<String, dynamic>) mutate,
+  ) async {
     try {
       await SettingsStore.instance.update(mutate);
     } catch (_) {}
   }
 
-  Future<void> _persistSelection(ProxyNode node) =>
-      _enqueueSettingsWrite((s) {
-        s['lastSelectedTag'] = node.tag;
-        s['pinTag'] = node.tag;
-        s.remove('lockCountry');
-      });
+  Future<void> _persistSelection(ProxyNode node) => _enqueueSettingsWrite((s) {
+    s['lastSelectedTag'] = node.tag;
+    s['pinTag'] = node.tag;
+    s.remove('lockCountry');
+  });
 
   Future<void> _persistCountry(String code, ProxyNode node) =>
       _enqueueSettingsWrite((s) {
@@ -287,12 +300,11 @@ class ConnectionController extends ChangeNotifier {
         s.remove('pinTag');
       });
 
-  Future<void> _clearPersistedSelection() =>
-      _enqueueSettingsWrite((s) {
-        s.remove('lastSelectedTag');
-        s.remove('pinTag');
-        s.remove('lockCountry');
-      });
+  Future<void> _clearPersistedSelection() => _enqueueSettingsWrite((s) {
+    s.remove('lastSelectedTag');
+    s.remove('pinTag');
+    s.remove('lockCountry');
+  });
 
   Future<ProxyNode?> _restoreSelection(List<ProxyNode> list) async {
     final pin = pinnedTag;
@@ -345,7 +357,6 @@ class ConnectionController extends ChangeNotifier {
     notifyListeners();
   }
 
-
   double upSpeedMbps = 0;
   double downSpeedMbps = 0;
 
@@ -367,7 +378,10 @@ class ConnectionController extends ChangeNotifier {
     final sec = (d.inSeconds % 60).toString().padLeft(2, '0');
     return '$h:$m:$sec';
   }
-  final ValueNotifier<SpeedSnapshot> speedNotifier = ValueNotifier(const SpeedSnapshot());
+
+  final ValueNotifier<SpeedSnapshot> speedNotifier = ValueNotifier(
+    const SpeedSnapshot(),
+  );
 
   String? realCountry;
   bool realCountryFailed = false;
@@ -413,11 +427,9 @@ class ConnectionController extends ChangeNotifier {
       }
       final detail = GeoLookupService.instance.lastFailureDetail;
       if (nodeOk) {
-        AppLog.log('GEO',
-            '出口定位失败但节点测速正常（${current?.tag}）：$detail');
+        AppLog.log('GEO', '出口定位失败但节点测速正常（${current?.tag}）：$detail');
       } else {
-        AppLog.error(
-            '节点疑似不可用：出口定位与节点测速均失败（${current?.tag}）：$detail');
+        AppLog.error('节点疑似不可用：出口定位与节点测速均失败（${current?.tag}）：$detail');
       }
       notifyListeners();
     }
@@ -469,7 +481,8 @@ class ConnectionController extends ChangeNotifier {
     // 残留的 force 归一化成 off —— 打开软件默认停在「智能模式」。
     // 命令行标记（提权重启）等价于「用户刚刚点过 TUN 并同意提权」：即使设置
     // 写入没抢到，也要自动续连一次。
-    final adminRestartForTun = Platform.isWindows &&
+    final adminRestartForTun =
+        Platform.isWindows &&
         Platform.executableArguments.contains('--admin-restart-for-tun');
     final pendingTun = s['pendingTunConnect'] == true || adminRestartForTun;
     final rawTun = (Platform.isAndroid || Platform.isIOS)
@@ -583,14 +596,15 @@ class ConnectionController extends ChangeNotifier {
   void _dropLockIfCountryGone() {
     final lc = lockedCountry;
     if (lc == null) return;
-    if (!nodes.any(
-        (n) => (n.countryCode?.toUpperCase() ?? 'XX') == lc)) {
+    if (!nodes.any((n) => (n.countryCode?.toUpperCase() ?? 'XX') == lc)) {
       lockedCountry = null;
     }
   }
 
   List<ProxyNode> _carryMeasuredLatency(
-      List<ProxyNode> fresh, List<ProxyNode> prev) {
+    List<ProxyNode> fresh,
+    List<ProxyNode> prev,
+  ) {
     if (fresh.isEmpty || prev.isEmpty) return fresh;
     final prevByTag = <String, ProxyNode>{for (final n in prev) n.tag: n};
     for (final n in fresh) {
@@ -672,7 +686,9 @@ class ConnectionController extends ChangeNotifier {
   void _acquireWakeLock() {
     if (!Platform.isAndroid) return;
     _wakeLockTimer?.cancel();
-    try { WakelockPlus.enable(); } catch (_) {}
+    try {
+      WakelockPlus.enable();
+    } catch (_) {}
     _wakeLockTimer = Timer(const Duration(seconds: 5), _releaseWakeLock);
   }
 
@@ -680,10 +696,15 @@ class ConnectionController extends ChangeNotifier {
     _wakeLockTimer?.cancel();
     _wakeLockTimer = null;
     if (!Platform.isAndroid) return;
-    try { WakelockPlus.disable(); } catch (_) {}
+    try {
+      WakelockPlus.disable();
+    } catch (_) {}
   }
 
-  Future<void> connect({bool runSpeedTest = true, bool fromReconnect = false}) async {
+  Future<void> connect({
+    bool runSpeedTest = true,
+    bool fromReconnect = false,
+  }) async {
     // 收掉「测速专用内核」（若有）：真连接期间内核测速直接复用连接中的内核，
     // 临时探测实例没有存在意义，留着白占内存与一个 socket 端口。
     unawaited(SpeedProbeKernel.instance.stop());
@@ -702,7 +723,8 @@ class ConnectionController extends ChangeNotifier {
     // 否则两次 connect() 会并发推进到内核启动（epoch 只能事后作废，拦不住双开），
     // 造成双开内核、_proc 被覆盖、失去跟踪的孤儿占死端口。
     if (!fromReconnect &&
-        (status == ConnStatus.connecting || status == ConnStatus.reconnecting)) {
+        (status == ConnStatus.connecting ||
+            status == ConnStatus.reconnecting)) {
       return;
     }
     if (nodes.isEmpty) {
@@ -766,7 +788,9 @@ class ConnectionController extends ChangeNotifier {
     // 桌面端（macOS/Windows）默认「仅系统代理」：TUN 需要 root 权限，
     // 默认开启会导致用户一点连接就失败（operation not permitted）；
     // Android 默认「TUN + 系统代理双通道」：VpnService 授权后 TUN 接管全部流量。
-    final defaultTunMode = (Platform.isAndroid || Platform.isIOS) ? 'auto' : 'off';
+    final defaultTunMode = (Platform.isAndroid || Platform.isIOS)
+        ? 'auto'
+        : 'off';
     // Android 必须走 TUN：平台没有桌面那种「系统代理」机制，若用户曾把
     // tunMode 设成 off，连接后内核只监听本地 mixed 端口、App 流量根本不进
     // 隧道 —— 表现为「已连接但没网」。移动端强制 auto。
@@ -777,8 +801,10 @@ class ConnectionController extends ChangeNotifier {
     final bypassLan = settings['bypassLan'] != false;
     final intervalMin = (settings['testIntervalMin'] as num?)?.toInt() ?? 30;
     // 自动重连次数上限：读设置（旧实现硬编码 3，用户改了不生效）
-    _maxReconnect =
-        ((settings['reconnectTimes'] as num?)?.toInt() ?? 3).clamp(1, 10);
+    _maxReconnect = ((settings['reconnectTimes'] as num?)?.toInt() ?? 3).clamp(
+      1,
+      10,
+    );
     if (epoch != _epoch) return;
 
     status = ConnStatus.connecting;
@@ -801,7 +827,8 @@ class ConnectionController extends ChangeNotifier {
       }
     }
     final best = SpeedTester.selectBest(nodes);
-    current ??= best ?? nodes.firstWhere((n) => n.online, orElse: () => nodes.first);
+    current ??=
+        best ?? nodes.firstWhere((n) => n.online, orElse: () => nodes.first);
     if (epoch != _epoch) return;
     if (current == null) {
       status = ConnStatus.error;
@@ -863,11 +890,18 @@ class ConnectionController extends ChangeNotifier {
         // 超过 iOS 扩展内存上限会被系统直接杀掉（见 useMrsRuleSet 注释）
         'useMrsRuleSet': Platform.isIOS,
         'udpSkipCertVerify': settings['udpSkipCertVerify'] != false,
-        'bypassDomains': (settings['bypassDomains'] as List?)?.cast<String>() ?? const [],
-        'forceProxyDomains': (settings['forceProxyDomains'] as List?)?.cast<String>() ?? const [],
-        'dnsNameservers': (settings['dnsNameservers'] as List?)?.cast<String>() ?? const [],
-        'fakeIpFilterExtra': (settings['fakeIpFilterExtra'] as List?)?.cast<String>() ?? const [],
+        'bypassDomains':
+            (settings['bypassDomains'] as List?)?.cast<String>() ?? const [],
+        'forceProxyDomains':
+            (settings['forceProxyDomains'] as List?)?.cast<String>() ??
+            const [],
+        'dnsNameservers':
+            (settings['dnsNameservers'] as List?)?.cast<String>() ?? const [],
+        'fakeIpFilterExtra':
+            (settings['fakeIpFilterExtra'] as List?)?.cast<String>() ??
+            const [],
         'gostRelayPorts': gostRelayPorts,
+        'gostExcludeAddress': GostWsRelay.instance.excludeAddresses,
       });
       await _core.start(cfg);
       if (epoch != _epoch) {
@@ -928,9 +962,11 @@ class ConnectionController extends ChangeNotifier {
       var errMsg = tunErr != null
           ? _tunFailureMessage(tunErr.failure)
           : (typedErr?.message ??
-              (e is UnsupportedError
-                  ? _core.lastError ?? e.message
-                  : (e is StateError ? AppStrings.t('kernel_busy') : e.toString())));
+                (e is UnsupportedError
+                    ? _core.lastError ?? e.message
+                    : (e is StateError
+                          ? AppStrings.t('kernel_busy')
+                          : e.toString())));
       if (tunErr != null) {
         AppLog.error('[TUN] 启动失败（${tunErr.failure.name}）：${tunErr.tail}');
       }
@@ -973,26 +1009,42 @@ class ConnectionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<List<ProxyNode>> testAllNodes(List<ProxyNode> list,
-      {void Function(int done, int total)? onProgress,
-      void Function(String tag, int latencyMs, bool online)? onEach,
-      bool Function()? shouldStop}) async {
+  Future<List<ProxyNode>> testAllNodes(
+    List<ProxyNode> list, {
+    void Function(int done, int total)? onProgress,
+    void Function(String tag, int latencyMs, bool online)? onEach,
+    bool Function()? shouldStop,
+  }) async {
     if (speedTestMode == SpeedTestMode.tcp) {
-      return SpeedTester.instance.testAll(list,
-          onProgress: onProgress, onEach: onEach, shouldStop: shouldStop);
+      return SpeedTester.instance.testAll(
+        list,
+        onProgress: onProgress,
+        onEach: onEach,
+        shouldStop: shouldStop,
+      );
     }
     if (status == ConnStatus.connected && _core.isRunning) {
-      return _testViaKernel(list,
-          onProgress: onProgress, onEach: onEach, shouldStop: shouldStop);
+      return _testViaKernel(
+        list,
+        onProgress: onProgress,
+        onEach: onEach,
+        shouldStop: shouldStop,
+      );
     }
-    return _testViaProbeKernel(list,
-        onProgress: onProgress, onEach: onEach, shouldStop: shouldStop);
+    return _testViaProbeKernel(
+      list,
+      onProgress: onProgress,
+      onEach: onEach,
+      shouldStop: shouldStop,
+    );
   }
 
-  Future<List<ProxyNode>> _testViaProbeKernel(List<ProxyNode> nodes,
-      {void Function(int done, int total)? onProgress,
-      void Function(String tag, int latencyMs, bool online)? onEach,
-      bool Function()? shouldStop}) async {
+  Future<List<ProxyNode>> _testViaProbeKernel(
+    List<ProxyNode> nodes, {
+    void Function(int done, int total)? onProgress,
+    void Function(String tag, int latencyMs, bool online)? onEach,
+    bool Function()? shouldStop,
+  }) async {
     if (nodes.isEmpty) return nodes;
     await SpeedProbeKernel.instance.ensureStarted(nodes);
     // 取消条件 = 上层的取消 + 本轮 epoch 失效（用户点了连接/断开：
@@ -1009,8 +1061,11 @@ class ConnectionController extends ChangeNotifier {
         (startedRunning && !SpeedProbeKernel.instance.isRunning);
     return _delayAllViaKernel(
       nodes,
-      (tag) => SpeedProbeKernel.instance.testDelay(tag,
-          timeout: speedTestTimeout, url: testUrl),
+      (tag) => SpeedProbeKernel.instance.testDelay(
+        tag,
+        timeout: speedTestTimeout,
+        url: testUrl,
+      ),
       onProgress: onProgress,
       onEach: onEach,
       shouldStop: cancelled,
@@ -1068,14 +1123,17 @@ class ConnectionController extends ChangeNotifier {
     return result;
   }
 
-  Future<List<ProxyNode>> _testViaKernel(List<ProxyNode> nodes,
-      {void Function(int done, int total)? onProgress,
-      void Function(String tag, int latencyMs, bool online)? onEach,
-      bool Function()? shouldStop}) async {
+  Future<List<ProxyNode>> _testViaKernel(
+    List<ProxyNode> nodes, {
+    void Function(int done, int total)? onProgress,
+    void Function(String tag, int latencyMs, bool online)? onEach,
+    bool Function()? shouldStop,
+  }) async {
     if (nodes.isEmpty) return nodes;
     return _delayAllViaKernel(
       nodes,
-      (tag) => _core.testNodeDelay(tag, timeout: speedTestTimeout, url: testUrl),
+      (tag) =>
+          _core.testNodeDelay(tag, timeout: speedTestTimeout, url: testUrl),
       onProgress: onProgress,
       onEach: onEach,
       shouldStop: shouldStop,
@@ -1162,7 +1220,9 @@ class ConnectionController extends ChangeNotifier {
       // 内核测速不可用（移动端未连接 / 临时内核起不来）→ **如实报错**。
       // 绝不在这里退回 TCP：用户选的就是内核测速，退回 TCP 等于给他一个
       // 「有延迟」的假象 —— 那正是本次要修掉的问题。
-      speedTestError = e.detail == null ? e.message : '${e.message}：${e.detail}';
+      speedTestError = e.detail == null
+          ? e.message
+          : '${e.message}：${e.detail}';
       AppLog.error('内核测速失败: $speedTestError');
       return 0;
     } catch (e) {
@@ -1176,7 +1236,9 @@ class ConnectionController extends ChangeNotifier {
   }
 
   Future<void> _applySwitchPolicy(
-      _SwitchPolicy policy, List<ProxyNode> tested) async {
+    _SwitchPolicy policy,
+    List<ProxyNode> tested,
+  ) async {
     if (policy == _SwitchPolicy.none) return;
     // 用户固定了节点 → 任何自动策略都不换（测速只更新延迟数字）；
     // 「自动选择最优」是显式动作（unlockSelection），不走这里
@@ -1193,8 +1255,10 @@ class ConnectionController extends ChangeNotifier {
       await switchNode(best, userInitiated: false);
       return;
     }
-    final curOnline =
-        nodes.firstWhere((n) => n.tag == cur.tag, orElse: () => cur);
+    final curOnline = nodes.firstWhere(
+      (n) => n.tag == cur.tag,
+      orElse: () => cur,
+    );
     if (!curOnline.online ||
         (best.latencyMs >= 0 &&
             curOnline.latencyMs >= 0 &&
@@ -1202,7 +1266,6 @@ class ConnectionController extends ChangeNotifier {
       await switchNode(best, userInitiated: false);
     }
   }
-
 
   ProxyNode? selectBestRespectingLock(List<ProxyNode> tested) {
     if (pinnedTag != null) return null;
@@ -1219,16 +1282,25 @@ class ConnectionController extends ChangeNotifier {
       return SpeedTester.instance.testOne(node);
     }
     if (status == ConnStatus.connected && _core.isRunning) {
-      return _core.testNodeDelay(node.tag, timeout: speedTestTimeout, url: testUrl);
+      return _core.testNodeDelay(
+        node.tag,
+        timeout: speedTestTimeout,
+        url: testUrl,
+      );
     }
     try {
-      await SpeedProbeKernel.instance.ensureStarted(nodes.isEmpty ? [node] : nodes);
+      await SpeedProbeKernel.instance.ensureStarted(
+        nodes.isEmpty ? [node] : nodes,
+      );
     } on KernelProbeException catch (e) {
       AppLog.log('SPEED', '单点内核测速不可用: $e');
       rethrow;
     }
-    return SpeedProbeKernel.instance
-        .testDelay(node.tag, timeout: speedTestTimeout, url: testUrl);
+    return SpeedProbeKernel.instance.testDelay(
+      node.tag,
+      timeout: speedTestTimeout,
+      url: testUrl,
+    );
   }
 
   Future<void> retest() async {
@@ -1264,14 +1336,16 @@ class ConnectionController extends ChangeNotifier {
     bool switchToBest = true,
     bool userInitiated = true,
     void Function(int done, int total)? onProgress,
-  }) =>
-      speedTest(
-        switchToBest: switchToBest,
-        userInitiated: userInitiated,
-        onProgress: onProgress,
-      );
+  }) => speedTest(
+    switchToBest: switchToBest,
+    userInitiated: userInitiated,
+    onProgress: onProgress,
+  );
 
-  Future<void> _autoSpeedTestAndSwitch(int epoch, {bool forceBest = false}) async {
+  Future<void> _autoSpeedTestAndSwitch(
+    int epoch, {
+    bool forceBest = false,
+  }) async {
     // 已有测速在跑（用户手动或上一轮后台）→ 跳过本轮，绝不与用户抢
     if (nodes.isEmpty || _speedTestInFlight != null) return;
     final gen = ++_speedTestGen;
@@ -1477,8 +1551,9 @@ class ConnectionController extends ChangeNotifier {
     } catch (_) {}
     // connect 已按持久化记忆恢复 lastSelectedTag 与锁；无记忆时用 keepLock 补
     if (lockedCountry == null && keepLock != null) {
-      final stillHas = nodes
-          .any((n) => (n.countryCode?.toUpperCase() ?? 'XX') == keepLock);
+      final stillHas = nodes.any(
+        (n) => (n.countryCode?.toUpperCase() ?? 'XX') == keepLock,
+      );
       if (stillHas) lockedCountry = keepLock;
     }
     if (current == null && keepTag != null) {
@@ -1542,8 +1617,10 @@ class ConnectionController extends ChangeNotifier {
   }
 
   void onDisconnectedUnexpectedly() {
-    AppLog.kernel('unexpected exit, status=$status, autoReconnect=$autoReconnect, '
-        'count=$_reconnectCount, recover=$_kernelRecoverCount');
+    AppLog.kernel(
+      'unexpected exit, status=$status, autoReconnect=$autoReconnect, '
+      'count=$_reconnectCount, recover=$_kernelRecoverCount',
+    );
     if (status != ConnStatus.connected && status != ConnStatus.reconnecting) {
       return; // 用户主动断开/未连接时不重连
     }
@@ -1572,9 +1649,11 @@ class ConnectionController extends ChangeNotifier {
       // 旧 CPU 指令集与新版内核不兼容），而不是含糊的「连接已断开」。
       final exhausted =
           !burst && autoReconnect && _reconnectCount >= _maxReconnect;
-      error = _withKernelReason(exhausted
-          ? AppStrings.t('reconnect_exhausted')
-          : AppStrings.t('kernel_crash_recover_failed'));
+      error = _withKernelReason(
+        exhausted
+            ? AppStrings.t('reconnect_exhausted')
+            : AppStrings.t('kernel_crash_recover_failed'),
+      );
       errorKind = ConnErrorKind.none;
       unawaited(SystemProxyManager.restore());
       LocalNotify.instance.showReconnectFailed();
@@ -1594,11 +1673,11 @@ class ConnectionController extends ChangeNotifier {
   }
 
   String _tunFailureMessage(TunStartFailure failure) => switch (failure) {
-        TunStartFailure.privilege => AppStrings.t('tun_fail_privilege'),
-        TunStartFailure.adapterBusy => AppStrings.t('tun_fail_adapter_busy'),
-        TunStartFailure.driver => AppStrings.t('tun_fail_driver'),
-        _ => AppStrings.t('tun_fail_unknown'),
-      };
+    TunStartFailure.privilege => AppStrings.t('tun_fail_privilege'),
+    TunStartFailure.adapterBusy => AppStrings.t('tun_fail_adapter_busy'),
+    TunStartFailure.driver => AppStrings.t('tun_fail_driver'),
+    _ => AppStrings.t('tun_fail_unknown'),
+  };
 
   void _scheduleReconnect() {
     status = ConnStatus.reconnecting;
@@ -1606,13 +1685,17 @@ class ConnectionController extends ChangeNotifier {
     _reconnectCount++;
     if (_crashRecoveryChain) {
       _kernelRecoverCount++;
-      AppLog.conn('kernel crash recovery #$_kernelRecoverCount '
-          '(autoReconnect=$autoReconnect)');
+      AppLog.conn(
+        'kernel crash recovery #$_kernelRecoverCount '
+        '(autoReconnect=$autoReconnect)',
+      );
     }
     final delay = [1, 2, 5][(_reconnectCount - 1).clamp(0, 2)];
     _reconnectTimer?.cancel();
     _reconnectTimer = Timer(
-        Duration(seconds: delay), () => connect(runSpeedTest: true, fromReconnect: true));
+      Duration(seconds: delay),
+      () => connect(runSpeedTest: true, fromReconnect: true),
+    );
   }
 
   void _onTraffic(double upMbps, double downMbps) {
@@ -1635,11 +1718,14 @@ class ConnectionController extends ChangeNotifier {
     _bgTestTimer?.cancel();
     if (intervalMin <= 0 || !autoTest) return;
     _bgTestTimer = Timer.periodic(Duration(minutes: intervalMin), (_) async {
-      if (status != ConnStatus.connected || nodes.isEmpty || !_core.isRunning) return;
+      if (status != ConnStatus.connected || nodes.isEmpty || !_core.isRunning)
+        return;
       if (!autoTest) return;
       final epoch = _epoch;
-      final tested = await testAllNodes(nodes,
-          onEach: (tag, ms, online) => _mergeOneLatency(epoch, tag, ms, online));
+      final tested = await testAllNodes(
+        nodes,
+        onEach: (tag, ms, online) => _mergeOneLatency(epoch, tag, ms, online),
+      );
       if (epoch != _epoch) return;
       if (status != ConnStatus.connected || !autoTest) return;
       nodes = tested;
@@ -1654,9 +1740,12 @@ class ConnectionController extends ChangeNotifier {
       final cur = current;
       if (best == null || cur == null) return;
       final curOnline = nodes.firstWhere(
-          (n) => n.tag == cur.tag, orElse: () => cur);
+        (n) => n.tag == cur.tag,
+        orElse: () => cur,
+      );
       if (!curOnline.online ||
-          (best.latencyMs >= 0 && curOnline.latencyMs >= 0 &&
+          (best.latencyMs >= 0 &&
+              curOnline.latencyMs >= 0 &&
               best.latencyMs < curOnline.latencyMs - 100)) {
         await switchNode(best, userInitiated: false);
       }
