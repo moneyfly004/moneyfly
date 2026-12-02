@@ -86,9 +86,22 @@ class MainActivity : FlutterActivity() {
                             result.error("no_config", "缺少配置", null)
                             return@setMethodCallHandler
                         }
+                        // 配置可能很大（数百 KB）：绝不能塞进 Intent extras ——
+                        // Binder 事务上限（TransactionTooLargeException）会让
+                        // startService 直接失败，服务收不到 onStartCommand →
+                        // 不调 startForeground → Android 12+ 20s 后判 FGS 超时
+                        // 并杀 App（用户表现：一直「连接中」）。
+                        // 改为写文件、Intent 只传路径。
+                        val cfgFile = File(filesDir, MoneyFlyVpnService.CONFIG_FILE_NAME)
+                        try {
+                            cfgFile.writeText(configYaml)
+                        } catch (e: Exception) {
+                            result.error("no_config", "写入内核配置失败：${e.message}", null)
+                            return@setMethodCallHandler
+                        }
                         val intent = Intent(this, MoneyFlyVpnService::class.java).apply {
                             action = MoneyFlyVpnService.ACTION_START
-                            putExtra(MoneyFlyVpnService.EXTRA_CONFIG, configYaml)
+                            putExtra(MoneyFlyVpnService.EXTRA_CONFIG_PATH, cfgFile.absolutePath)
                             putExtra(MoneyFlyVpnService.EXTRA_NEED_TUN, needTun)
                         }
                         try {

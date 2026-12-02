@@ -536,6 +536,9 @@ class ProxyCoreEmbedded extends ProxyCore {
   }
 
   void _listenVpnStatus() {
+    // 该通道是 iOS 扩展（NetworkExtension）的隧道状态推送；Android 侧没有对应
+    // 原生实现，监听会抛 MissingPluginException（每次启动刷错误日志）。
+    if (!Platform.isIOS) return;
     _vpnStatusSub ??= _vpnStatusChannel.receiveBroadcastStream().listen(
       (event) {
         final s = event?.toString() ?? '';

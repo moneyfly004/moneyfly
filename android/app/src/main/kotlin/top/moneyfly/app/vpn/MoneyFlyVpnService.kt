@@ -41,6 +41,8 @@ class MoneyFlyVpnService : VpnService() {
         const val ACTION_START = "top.moneyfly.vpn.START"
         const val ACTION_STOP = "top.moneyfly.vpn.STOP"
         const val EXTRA_CONFIG = "config_yaml"
+        const val EXTRA_CONFIG_PATH = "config_path"
+        const val CONFIG_FILE_NAME = "vpn_config.yaml"
         const val EXTRA_NEED_TUN = "need_tun"
         const val CHANNEL_ID = "moneyfly_vpn_channel"
         private const val NOTIFY_ID = 1001
@@ -109,7 +111,12 @@ class MoneyFlyVpnService : VpnService() {
     private val coreExecutor = Executors.newSingleThreadExecutor()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // 配置从文件读（Intent 只传路径）：几百 KB 的 YAML 塞进 extras 会触发
+        // Binder 的 TransactionTooLargeException，服务收不到启动请求。
+        val configPath = intent?.getStringExtra(EXTRA_CONFIG_PATH)
         val configYaml = intent?.getStringExtra(EXTRA_CONFIG)
+            ?: configPath?.let { pth -> runCatching { File(pth).readText() }.getOrNull() }
+        Log.i(TAG, "onStartCommand: action=${intent?.action} configLen=${configYaml?.length} fromFile=${configPath != null} startId=$startId")
         when (intent?.action) {
             ACTION_STOP -> {
                 coreExecutor.execute {
@@ -126,7 +133,7 @@ class MoneyFlyVpnService : VpnService() {
             // 侧自动连接发来带配置的 START，则被新任务替代。
             ACTION_START -> {
                 if (configYaml == null) {
-                    startForeground(NOTIFY_ID, buildNotification())
+                    safeStartForeground()
                     coreExecutor.execute {
                         try {
                             Thread.sleep(1500)
@@ -146,7 +153,7 @@ class MoneyFlyVpnService : VpnService() {
             stopSelf()
             return START_NOT_STICKY
         }
-        startForeground(NOTIFY_ID, buildNotification())
+        safeStartForeground()
         // 走到这里必须带配置（when 里已处理无配置的 START）；防御性兜底
         val cfg = configYaml
         if (cfg == null) {
@@ -438,6 +445,16 @@ class MoneyFlyVpnService : VpnService() {
     }
 
     // ================= Foreground notification =================
+
+    private fun safeStartForeground() {
+        try {
+            startForeground(NOTIFY_ID, buildNotification())
+            Log.i(TAG, "startForeground OK (channel=$CHANNEL_ID)")
+        } catch (e: Throwable) {
+            Log.e(TAG, "startForeground FAILED: ${e.javaClass.simpleName}: ${e.message}", e)
+            throw e
+        }
+    }
 
     private fun buildNotification(): Notification {
         createChannel()
