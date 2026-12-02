@@ -22,6 +22,23 @@ if [ ! -d "$APP" ]; then
   exit 1
 fi
 
+# 内核二进制：flutter build 会**重建** app bundle，把之前放进去的 mihomo 冲掉 ——
+# 必须每次构建后重新放入，否则 App 能启动但一连接就报
+# FileSystemException: 未找到 mihomo 内核二进制。
+KERNEL="build/mihomo/mihomo"
+if [ ! -s "$KERNEL" ]; then
+  echo "未找到内核 $KERNEL，尝试下载…" >&2
+  bash tool/fetch_mihomo.sh || echo "⚠️ 内核下载失败（可用 MONEYFLY_MIHOMO 指向已有二进制）" >&2
+fi
+if [ -s "$KERNEL" ]; then
+  mkdir -p "$APP/Contents/MacOS"
+  cp "$KERNEL" "$APP/Contents/MacOS/mihomo"
+  chmod +x "$APP/Contents/MacOS/mihomo"
+  echo "✅ 已放入内核: $APP/Contents/MacOS/mihomo ($(du -h "$KERNEL" | cut -f1))"
+else
+  echo "⚠️ 缺少内核二进制：App 能启动但无法连接（请运行 bash tool/fetch_mihomo.sh）" >&2
+fi
+
 if ! security find-identity -p codesigning 2>/dev/null | grep -q "$IDENT"; then
   echo "未找到签名身份 $IDENT → 保持 Xcode 的 ad-hoc 签名" >&2
   exit 0

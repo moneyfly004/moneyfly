@@ -18,7 +18,21 @@ case "$(uname -s)" in
       *) echo "不支持的架构: $ARCH"; exit 1 ;;
     esac
     echo "下载 $ASSET ..."
-    curl -fL --max-time 300 -o "$TMP/mihomo.gz" "$BASE/$ASSET"
+    # 直连 GitHub 在部分网络下会中断（Proxy CONNECT aborted / 长时间无响应），
+    # 依次尝试直连 → ghfast 镜像 → gh-proxy 镜像；全部失败才报错。
+    got=""
+    for u in "$BASE/$ASSET" \
+             "https://ghfast.top/$BASE/$ASSET" \
+             "https://gh-proxy.com/$BASE/$ASSET"; do
+      if curl -fL --retry 2 --retry-delay 2 --max-time 300 -o "$TMP/mihomo.gz" "$u"; then
+        got="1"; break
+      fi
+      echo "下载失败，换下一个源: $u" >&2
+    done
+    if [ -z "$got" ]; then
+      echo "❌ 所有下载源都失败；可手动下载 $BASE/$ASSET 解压后放到 build/mihomo/mihomo" >&2
+      exit 1
+    fi
     gunzip -f "$TMP/mihomo.gz"
     chmod +x "$TMP/mihomo"
     # 放入已构建的 app bundle（Debug 与 Release 都放，flutter run / build 均可直接连接）
