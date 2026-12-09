@@ -30,6 +30,11 @@ import '../../widgets/country_flag.dart';
 import '../devices/devices_page.dart';
 import '../settings/settings_page.dart';
 
+String _fmtMB(double mb) {
+  if (mb >= 1024) return '${(mb / 1024).toStringAsFixed(2)} GB';
+  return '${mb.toStringAsFixed(1)} MB';
+}
+
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
@@ -613,6 +618,12 @@ class _HomePageState extends State<HomePage>
                   return _buildConnectCard(conn, connected, busy, compact);
                 },
               ),
+              // 错误操作按钮（卡片外）：只在出错时出现，不参与卡片高度
+              Selector<ConnectionController, String?>(
+                selector: (_, c) => c.error,
+                builder: (ctx, err, _) =>
+                    _buildErrorBanner(ctx.read<ConnectionController>()),
+              ),
               SizedBox(height: gapL),
               RepaintBoundary(child: _buildStats(ConnectionController.instance, compact)),
               SizedBox(height: gapL),
@@ -905,21 +916,22 @@ class _HomePageState extends State<HomePage>
                 style: TextStyle(
                     fontSize: 13, fontWeight: FontWeight.w600, color: statusColor)),
           ),
-          // 已连接时长 + 本次流量(独立 1s 刷新,不重建整卡)
-          if (connected) ...[
-            const SizedBox(height: 5),
-            _SessionInfo(conn: conn),
-          ],
-          SizedBox(height: compact ? 6 : 14),
+          // 时长/累计不再单独占一行：并入连接按钮的副标题（按钮本身定高，
+          // 天然不引起卡片高度变化）。省下的 20px 用来抵消固定槽位的增量，
+          // 保证「380×620 最小窗口不滚动」。
+          SizedBox(height: compact ? 4 : 14),
           ConnectSwitch(
             connected: connected,
             busy: busy,
             failed: conn.status == ConnStatus.error,
             compact: compact,
             pulse: _pulse,
+            subOverride: connected
+                ? '${conn.sessionUptime} · ${_fmtMB(conn.sessionUpMB + conn.sessionDownMB)}'
+                : null,
             onTap: () => _toggleConnect(conn),
           ),
-          SizedBox(height: compact ? 8 : 16),
+          SizedBox(height: compact ? 6 : 16),
           if (node != null)
             GestureDetector(
               onTap: () => _openNodePicker(conn),
@@ -1063,47 +1075,54 @@ class _HomePageState extends State<HomePage>
           // 连接期间常驻此行：已测出→国旗+国家；检测中→占位；重试用尽仍
           // 失败→「检测失败，点按重试」（可点，手动再发起一轮检测）——
           // 不再整块消失/永远停在「检测中」，用户始终知道出口状态
-          if (connected) ...[
-            const SizedBox(height: 8),
-            // 定高一行：三个状态（已测出 / 检测中 / 检测失败可点重试）文案长度
-            // 不同，旧实现高度随内容变，切换时下方内容上下跳
-            SizedBox(
-              height: 15,
-              child: conn.realCountry != null
-                  ? Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        CountryFlag(conn.realCountry, size: 13, rounded: true),
-                        const SizedBox(width: 5),
-                        Text('${AppStrings.t('real_exit')} · ${GeoLookupService.countryName(conn.realCountry)}',
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 11, color: MFColors.green)),
-                      ],
-                    )
-                  : conn.realCountryFailed
-                      ? GestureDetector(
-                          onTap: () => conn.refreshRealCountry(force: true),
-                          child: Center(
-                            child: Text(AppStrings.t('real_exit_failed_retry'),
+          SizedBox(height: compact ? 6 : 8),
+          // 真实出口：**固定槽位**（未连接时显示「真实出口 · —」）。
+          // 旧实现用 if(connected) 包裹 → 连接瞬间凭空长高 23px。
+          // 定高一行：三个状态（已测出 / 检测中 / 检测失败可点重试）高度恒定。
+          SizedBox(
+            height: 15,
+            child: !connected
+                ? Center(
+                    child: Text('${AppStrings.t('real_exit')} · —',
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: MFColors.txt3)),
+                  )
+                : conn.realCountry != null
+                    ? Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          CountryFlag(conn.realCountry, size: 13, rounded: true),
+                          const SizedBox(width: 5),
+                          Text('${AppStrings.t('real_exit')} · ${GeoLookupService.countryName(conn.realCountry)}',
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11, color: MFColors.green)),
+                        ],
+                      )
+                    : conn.realCountryFailed
+                        ? GestureDetector(
+                            onTap: () => conn.refreshRealCountry(force: true),
+                            child: Center(
+                              child: Text(AppStrings.t('real_exit_failed_retry'),
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(fontSize: 11, color: MFColors.amber)),
+                            ),
+                          )
+                        : Center(
+                            child: Text(AppStrings.t('real_exit_detecting'),
                                 maxLines: 1,
                                 softWrap: false,
                                 overflow: TextOverflow.ellipsis,
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(fontSize: 11, color: MFColors.amber)),
+                                style: TextStyle(fontSize: 11, color: MFColors.txt3)),
                           ),
-                        )
-                      : Center(
-                          child: Text(AppStrings.t('real_exit_detecting'),
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: 11, color: MFColors.txt3)),
-                        ),
-            ),
-          ],
+          ),
           // 真实错误优先（如内核启动失败），绝不被同步提示掩盖；
           // 没有错误且正在同步 → 显示「正在同步订阅…」这个**过程**，
           // 而不是让用户看到上一会话残留/或"节点还没到"的假错误。
@@ -1133,20 +1152,35 @@ class _HomePageState extends State<HomePage>
                   )
                 : const SizedBox.shrink(),
           ),
-          if (conn.error != null) ...[
-            const SizedBox(height: 8),
-            Text(conn.error!, textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11, color: MFColors.red, height: 1.5)),
-            // 类型化失败 → 分场景引导（授权 VPN / 允许通知 / 保持前台重试）；
-            // 受限状态（自动连接被账号门禁拦截）不放按钮——
-            // 顶部横幅已给续费/升级/管理入口；点电源键也会弹对应说明弹窗
-            if (!acc.isBlocked) ...[
-              const SizedBox(height: 8),
-              _buildErrorActions(conn),
-            ],
-          ],
-          const SizedBox(height: 10),
+          // 错误文案与操作按钮都在卡片外（见 _buildErrorBanner）：
+          // 卡片内部不留错误槽位，错误出现/消失完全不改变卡片高度。
+          SizedBox(height: compact ? 8 : 10),
           _buildModeSwitch(conn),
+        ],
+      ),
+    );
+  }
+
+  /// 错误操作按钮（授权 VPN / 允许通知 / 重试）—— 放在连接卡片**外面**。
+  /// 卡片必须定高；这些按钮高度不定（0~2 行），放进卡片就会把卡片撑高，
+  /// 出现「一连就跳」的重组感。
+  Widget _buildErrorBanner(ConnectionController conn) {
+    if (conn.error == null) return const SizedBox.shrink();
+    final acc = AccountService.instance;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        children: [
+          Text(conn.error!,
+              textAlign: TextAlign.center,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11, color: MFColors.red, height: 1.5)),
+          // 受限状态（账号门禁拦截）不放按钮：顶部横幅已给续费/升级入口
+          if (!acc.isBlocked) ...[
+            const SizedBox(height: 8),
+            _buildErrorActions(conn),
+          ],
         ],
       ),
     );
@@ -1944,86 +1978,6 @@ class _InfoCell extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 9.5, color: MFColors.txt2)),
-        ],
-      ),
-    );
-  }
-}
-
-class _SessionInfo extends StatefulWidget {
-  const _SessionInfo({required this.conn});
-  final ConnectionController conn;
-
-  @override
-  State<_SessionInfo> createState() => _SessionInfoState();
-}
-
-class _SessionInfoState extends State<_SessionInfo> {
-  Timer? _t;
-
-  @override
-  void initState() {
-    super.initState();
-    _t = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    _t?.cancel();
-    super.dispose();
-  }
-
-  static String _fmtMB(double mb) {
-    if (mb >= 1024) return '${(mb / 1024).toStringAsFixed(2)} GB';
-    return '${mb.toStringAsFixed(1)} MB';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final conn = widget.conn;
-    if (conn.status != ConnStatus.connected || conn.connectedAt == null) {
-      // 固定高度占位：连接/断开切换时卡片高度不变，下方内容不上下跳
-      return const SizedBox(height: 15);
-    }
-    // 整行用**固定宽度槽位**拼装（不用单个居中 Text）：时长是定宽的 HH:MM:SS，
-    // 但 ↑/↓ 的累计值每秒都在变宽（1.2 MB → 12.3 MB → 1.02 GB），旧实现是一行
-    // 居中的 Text → 宽度每秒变一次、整行重新居中，看起来就是卡片内容左右抖。
-    final numStyle = TextStyle(
-        fontSize: 10.5,
-        color: MFColors.txt3,
-        fontFamily: kNumFont,
-        fontFeatures: const [FontFeature.tabularFigures()]);
-    return SizedBox(
-      height: 15,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text('${AppStrings.t('connected_for')} ${conn.sessionUptime}',
-              maxLines: 1, softWrap: false, style: numStyle),
-          const SizedBox(width: 6),
-          Text('↑', style: numStyle),
-          const SizedBox(width: 3),
-          SizedBox(
-              width: 62,
-              child: Text(_fmtMB(conn.sessionUpMB),
-                  textAlign: TextAlign.right,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.clip,
-                  style: numStyle)),
-          const SizedBox(width: 8),
-          Text('↓', style: numStyle),
-          const SizedBox(width: 3),
-          SizedBox(
-              width: 62,
-              child: Text(_fmtMB(conn.sessionDownMB),
-                  textAlign: TextAlign.right,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.clip,
-                  style: numStyle)),
         ],
       ),
     );

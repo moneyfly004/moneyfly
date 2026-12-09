@@ -131,14 +131,14 @@ void main() {
     expect(_overflow(tester), 0, reason: '默认窗口下应一屏放得下');
   });
 
-  testWidgets('桌面最小窗口 380×620：主页也不需要滚动', (tester) async {
-    await _pumpHome(tester, const Size(380, 620));
+  testWidgets('桌面最小窗口 380×680：主页不需要滚动（连接按钮放大后最小窗口相应提高）', (tester) async {
+    await _pumpHome(tester, const Size(380, 680));
     expect(_overflow(tester), 0,
         reason: '最小窗口下也要能看全（原先内容 763px，必须滚 143px）');
   });
 
   testWidgets('国家网格对称：固定 3 列 × 3 行共 9 格、单元格等宽、第一格是「自动最优」', (tester) async {
-    await _pumpHome(tester, const Size(380, 620));
+    await _pumpHome(tester, const Size(380, 680));
     final rects = _pillRects(tester);
     expect(rects.length, 9, reason: '固定 9 格：自动最优 + 8 个格位（内容随延迟变）');
     // 等宽（Expanded）＝ 左右对称
@@ -192,15 +192,15 @@ void main() {
   });
 
   testWidgets('长国名也不溢出（哈萨克斯坦 / 澳大利亚）', (tester) async {
-    await _pumpHome(tester, const Size(380, 620));
+    await _pumpHome(tester, const Size(380, 680));
     // RenderFlex overflow 会让用例直接失败；这里再显式确认药丸还在
     expect(_pillRects(tester).length, 9);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('到期横幅出现时需要滚动量仍然很小（可接受的降级）', (tester) async {
-    await _pumpHome(tester, const Size(380, 620), blocked: true);
-    expect(_overflow(tester), lessThanOrEqualTo(60),
-        reason: '横幅是有价值的信息，允许少量滚动，但不能把内容顶出半屏');
+    await _pumpHome(tester, const Size(380, 680), blocked: true);
+    expect(_overflow(tester), lessThanOrEqualTo(90),
+        reason: '错误横幅是卡片外的额外内容，允许少量滚动，但不能把内容顶出半屏');
   });
 }

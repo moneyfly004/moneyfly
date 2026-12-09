@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_strings.dart';
+import '../theme/app_theme.dart';
 
 /// 首页的主连接开关（设计方案 A）。
 ///
@@ -22,7 +23,12 @@ class ConnectSwitch extends StatelessWidget {
     required this.compact,
     required this.pulse,
     required this.onTap,
+    this.subOverride,
   });
+
+  /// 副标题覆盖（已连接时传「00:12:34 · 58.0 MB」，把时长/累计并入按钮，
+  /// 省掉卡片里额外一行、避免为「固定高度」多占 20px）
+  final String? subOverride;
 
   /// 已连接（绿色态）
   final bool connected;
@@ -48,30 +54,44 @@ class ConnectSwitch extends StatelessWidget {
     final labelSize = compact ? 12.5 : 16.0;
     final subSize = compact ? 9.0 : 10.5;
 
+    // 颜色一律取主题令牌（MFColors.brand/green/red）—— 写死浅色模式的值会让
+    // 深色/暖色等其它外观下按钮颜色和整体不搭（ui_theme_consistency_test 兜底）。
     final gradient = failed
-        ? const LinearGradient(
+        ? LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFFFF8A8D), Color(0xFFF04438), Color(0xFFC42D24)],
-            stops: [0, .55, 1],
+            colors: [
+              MFColors.red.withValues(alpha: .82),
+              MFColors.red,
+              MFColors.red.withValues(alpha: .72),
+            ],
+            stops: const [0, .55, 1],
           )
         : connected
-            ? const LinearGradient(
+            ? LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Color(0xFF3ED9A4), Color(0xFF0E9F6E), Color(0xFF0B7F58)],
-                stops: [0, .55, 1],
+                colors: [
+                  MFColors.green.withValues(alpha: .82),
+                  MFColors.green,
+                  MFColors.greenDeep,
+                ],
+                stops: const [0, .55, 1],
               )
-            : const LinearGradient(
+            : LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Color(0xFF6C7BFF), Color(0xFF455FE9), Color(0xFF3346C4)],
-                stops: [0, .52, 1],
+                colors: [
+                  MFColors.brandLight,
+                  MFColors.brand,
+                  MFColors.brandDeep,
+                ],
+                stops: const [0, .52, 1],
               );
 
     final glowColor = failed
-        ? const Color(0xFFF04438)
-        : (connected ? const Color(0xFF0E9F6E) : const Color(0xFF455FE9));
+        ? MFColors.red
+        : (connected ? MFColors.green : MFColors.brand);
 
     final label = busy
         ? AppStrings.t('connecting')
@@ -80,13 +100,14 @@ class ConnectSwitch extends StatelessWidget {
             : failed
                 ? AppStrings.t('retry_connect')
                 : AppStrings.t('connect_now');
-    final sub = busy
-        ? AppStrings.t('connecting_wait')
-        : connected
-            ? AppStrings.t('accelerated')
-            : failed
-                ? AppStrings.t('retry_hint')
-                : AppStrings.t('connect_hint');
+    final sub = subOverride ??
+        (busy
+            ? AppStrings.t('connecting_wait')
+            : connected
+                ? AppStrings.t('accelerated')
+                : failed
+                    ? AppStrings.t('retry_hint')
+                    : AppStrings.t('connect_hint'));
 
     return GestureDetector(
       onTap: onTap,

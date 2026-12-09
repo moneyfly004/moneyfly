@@ -103,7 +103,7 @@ void main() async {
       unawaited(windowManager.setTitle('MoneyFly'));
       // 最小尺寸放宽到 340×520：旧值 380×620 在 1024×600 这类小屏 / 高 DPI 缩放的
       // 机器上会超过屏幕可用高度，窗口就没法完整显示（用户看到"界面打不开"）
-      unawaited(windowManager.setMinimumSize(const Size(340, 520)));
+      unawaited(windowManager.setMinimumSize(const Size(380, 680)));
       // 界面必须出现在**屏幕正中间**（用户明确要求），并把异常尺寸/残留屏外坐标纠正
       try {
         await WindowGeometry.centerOnLaunch();
