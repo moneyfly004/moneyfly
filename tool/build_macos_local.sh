@@ -25,10 +25,15 @@ fi
 # 内核二进制：flutter build 会**重建** app bundle，把之前放进去的 mihomo 冲掉 ——
 # 必须每次构建后重新放入，否则 App 能启动但一连接就报
 # FileSystemException: 未找到 mihomo 内核二进制。
-KERNEL="build/mihomo/mihomo"
+# 缓存位置必须在 build/ **之外**：flutter build 会清空 build/，放里面每次都会丢。
+KERNEL="tool/.mihomo/mihomo"
+if [ ! -s "$KERNEL" ] && [ -s "build/mihomo/mihomo" ]; then
+  KERNEL="build/mihomo/mihomo"
+fi
 if [ ! -s "$KERNEL" ]; then
-  echo "未找到内核 $KERNEL，尝试下载…" >&2
+  echo "未找到内核 ${KERNEL}，尝试下载…" >&2
   bash tool/fetch_mihomo.sh || echo "⚠️ 内核下载失败（可用 MONEYFLY_MIHOMO 指向已有二进制）" >&2
+  KERNEL="build/mihomo/mihomo"
 fi
 if [ -s "$KERNEL" ]; then
   mkdir -p "$APP/Contents/MacOS"

@@ -75,3 +75,4 @@ dist-ios/
 # 本地 IPA 打包目录（Payload + zip 产物）
 ios-bundle/
 android/build/
+tool/.mihomo/

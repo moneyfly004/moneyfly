@@ -14,6 +14,7 @@ import '../../core/services/permission_service.dart';
 import '../../core/services/subscription_service.dart';
 import '../../core/services/update_service.dart';
 import '../../widgets/subscribe_issue.dart';
+import '../../widgets/connect_switch.dart';
 import '../../widgets/update_prompt.dart';
 import '../../core/api/api_client.dart';
 import '../../core/services/app_log.dart';
@@ -910,60 +911,13 @@ class _HomePageState extends State<HomePage>
             _SessionInfo(conn: conn),
           ],
           SizedBox(height: compact ? 6 : 14),
-          GestureDetector(
+          ConnectSwitch(
+            connected: connected,
+            busy: busy,
+            failed: conn.status == ConnStatus.error,
+            compact: compact,
+            pulse: _pulse,
             onTap: () => _toggleConnect(conn),
-            child: RepaintBoundary(
-              child: AnimatedBuilder(
-                animation: _pulse,
-                builder: (context, child) {
-                  final glow = connected ? _pulse.value : 1.0;
-                  return Container(
-                    width: compact ? 62 : 108,
-                    height: compact ? 62 : 108,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: connected
-                              ? MFColors.green.withValues(alpha: .45 * glow)
-                              : MFColors.brand.withValues(alpha: .25),
-                          blurRadius: 34,
-                        ),
-                      ],
-                    ),
-                    child: child,
-                  );
-                },
-                child: Container(
-                  margin: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: connected
-                        ? const RadialGradient(colors: [Color(0xFF1E3B3A), Color(0xFF0E1716)], stops: [0, .75])
-                        : const RadialGradient(colors: [Color(0xFF1B2233), Color(0xFF0E121B)], stops: [0, .75]),
-                    border: Border.all(
-                        color: connected ? MFColors.green.withValues(alpha: .5) : MFColors.line2,
-                        width: 1.2),
-                  ),
-                  child: Center(
-                    child: busy
-                        ? SizedBox(
-                            width: 28,
-                            height: 28,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.5,
-                              color: statusColor,
-                            ),
-                          )
-                        : Icon(
-                            Icons.power_settings_new_rounded,
-                            size: compact ? 26 : 44,
-                            color: connected ? MFColors.green : MFColors.txt2,
-                          ),
-                  ),
-                ),
-              ),
-            ),
           ),
           SizedBox(height: compact ? 8 : 16),
           if (node != null)
