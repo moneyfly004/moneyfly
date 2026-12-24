@@ -17,7 +17,7 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await pool.reset(); // 清指数/自定义/用户选择/冷却
-    ServerPool.clearFallbackNotice();
+    ServerPool.debugResetFallbackNotice(); // 清提示状态 + 一次性标记
   });
 
   group('① 用户选的线路 vs 实际生效', () {
@@ -89,6 +89,22 @@ void main() {
       pool.markWorking(chosen, userInitiated: true);
       pool.noteEffectiveLine(chosen);
       expect(ServerPool.fallbackNotice.value, isNull);
+    });
+
+    test('整个进程只提示一次：换成另一组域名也不再弹', () {
+      final chosen = pool.all[1];
+      pool.markWorking(chosen, userInitiated: true);
+
+      pool.noteEffectiveLine(
+          'https://${Uri.parse(pool.all[2]).host}/api/v1/client/subscribe?$_token');
+      expect(ServerPool.fallbackNotice.value, isNotNull,
+          reason: '第一次兜底必须提示');
+
+      ServerPool.clearFallbackNotice();
+      pool.noteEffectiveLine(
+          'https://${Uri.parse(pool.all[3]).host}/api/v1/client/subscribe?$_token');
+      expect(ServerPool.fallbackNotice.value, isNull,
+          reason: '用户要求只提示一次，换到不同服务器也不再打扰');
     });
   });
 

@@ -590,7 +590,9 @@ class _MainShellState extends State<MainShell> {
 
   static const _pageCount = 4;
   late final _pages = <Widget>[
-    const HomePage(),
+    // 首页单独挂一个 ScaffoldMessenger：首页的 SnackBar（含自动换线提示）
+    // 只属于首页，不会在切到「节点列表 / 购买套餐 / 我的」时继续浮在底部遮挡。
+    const ScaffoldMessenger(child: HomePage()),
     const NodesPage(),
     const PackagePage(),
     const ProfilePage(),

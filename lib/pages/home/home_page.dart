@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../package/upgrade_devices_page.dart';
@@ -49,6 +50,9 @@ class _HomePageState extends State<HomePage>
 
   bool _autoConnectNoticeShown = false;
 
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _fallbackSnack;
+  ModalRoute<dynamic>? _homeRoute;
+
   static final _pillRadius = BorderRadius.circular(99);
 
   late final AnimationController _pulse = AnimationController(
@@ -87,9 +91,44 @@ class _HomePageState extends State<HomePage>
     // ② 线路兜底提示：用户选的线路打不开、客户端自动换了别的域名拉订阅时，
     //    明确告诉用户（并可一键回到自己选的线路）—— 否则"我选了没用"永远无从察觉。
     ServerPool.fallbackNotice.addListener(_onLineFallback);
+    mainTabIndex.addListener(_onMainTabChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _onLineFallback();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (!identical(route, _homeRoute)) {
+      _homeRoute?.secondaryAnimation?.removeListener(_onHomeRouteAnimation);
+      _homeRoute = route;
+      _homeRoute?.secondaryAnimation?.addListener(_onHomeRouteAnimation);
+    }
+  }
+
+  void _onHomeRouteAnimation() {
+    final covered = (_homeRoute?.secondaryAnimation?.value ?? 0) > 0;
+    if (covered) {
+      _dismissFallbackSnack(); // 进设置/弹窗时立即收掉，别盖住新页面
+    } else {
+      _onLineFallback(); // 返回首页时补上还没展示的一次性提示
+    }
+  }
+
+  void _onMainTabChanged() {
+    if (mainTabIndex.value == 0) {
+      _onLineFallback();
+    } else {
+      _dismissFallbackSnack(); // 切换底部菜单时立即收掉
+    }
+  }
+
+  void _dismissFallbackSnack() {
+    final c = _fallbackSnack;
+    _fallbackSnack = null;
+    c?.close();
   }
 
   Timer? _blockedRetry;
@@ -139,24 +178,48 @@ class _HomePageState extends State<HomePage>
   void _onLineFallback() {
     final notice = ServerPool.fallbackNotice.value;
     if (notice == null || !mounted) return;
-    ServerPool.clearFallbackNotice(); // 只提示一次
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final msg = AppStrings.t('settings_server_line_fallback', {
-        'pinned': serverDisplayForHost(notice.pinned),
-        'active': serverDisplayForHost(notice.active),
-      });
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(
-          content: Text(msg),
-          duration: const Duration(seconds: 8),
-          action: SnackBarAction(
-            label: AppStrings.t('settings_server_line_notice_action'),
-            onPressed: () => unawaited(_pickServerFromHome()),
-          ),
-        ));
+
+    // 只在首页可见时提示：切到别的 tab / 打开设置时先保留这条待展示的
+    // 一次性提示，等回到首页再弹；当前正在展示的提示则立即收掉。
+    final onHomeTab = mainTabIndex.value == 0;
+    final routeCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    if (!onHomeTab || !routeCurrent) {
+      if (!onHomeTab) _dismissFallbackSnack();
+      return;
+    }
+
+    // 构建过程中不能直接 showSnackBar（会 setState）；其他时机直接弹，
+    // 不要依赖"下一帧"——刚切回首页时未必马上有下一帧。
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showFallbackSnack());
+    } else {
+      _showFallbackSnack();
+    }
+  }
+
+  void _showFallbackSnack() {
+    if (!mounted) return;
+    if (mainTabIndex.value != 0) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final pending = ServerPool.fallbackNotice.value;
+    if (pending == null) return;
+    ServerPool.clearFallbackNotice();
+    final msg = AppStrings.t('settings_server_line_fallback', {
+      // 提示里用服务器编号即可，地址不重复展示（更短、不挡内容）
+      'pinned': serverLabelForHost(pending.pinned),
+      'active': serverLabelForHost(pending.active),
     });
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    _fallbackSnack = messenger.showSnackBar(SnackBar(
+      content: Text(msg),
+      duration: const Duration(seconds: 5),
+      action: SnackBarAction(
+        label: AppStrings.t('settings_server_line_notice_action'),
+        onPressed: () => unawaited(_pickServerFromHome()),
+      ),
+    ));
   }
 
   Future<void> _pickServerFromHome() async {
@@ -182,7 +245,11 @@ class _HomePageState extends State<HomePage>
   @override
   void dispose() {
     _blockedRetry?.cancel();
+    mainTabIndex.removeListener(_onMainTabChanged);
+    _homeRoute?.secondaryAnimation?.removeListener(_onHomeRouteAnimation);
+    _dismissFallbackSnack();
     ServerPool.fallbackNotice.removeListener(_onLineFallback);
+    ServerPool.clearFallbackNotice();
     UpdateService.hasUpdate.removeListener(_onUpdateAvailable);
     ConnectionController.instance.removeListener(_onConnChanged);
     WidgetsBinding.instance.removeObserver(this);

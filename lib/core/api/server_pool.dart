@@ -291,6 +291,17 @@ class ServerPool {
 
   static String _notifiedPair = '';
 
+  // 自动换线提示整个进程只弹一次：用户明确要求「只提示一次即可」，
+  // 不能因为每次请求换到的备用域名不同（或反复切 tab / 进设置）就反复出现。
+  static bool _fallbackNoticeShown = false;
+
+  @visibleForTesting
+  static void debugResetFallbackNotice() {
+    _notifiedPair = '';
+    _fallbackNoticeShown = false;
+    fallbackNotice.value = null;
+  }
+
   void noteEffectiveLine(String usedBaseOrUrl, {String? failedBaseOrUrl}) {
     final usedHost = _hostOf(usedBaseOrUrl);
     if (usedHost.isEmpty) return;
@@ -308,9 +319,12 @@ class ServerPool {
     if (pair == _notifiedPair) return;
     _notifiedPair = pair;
     noteDiag(usedHost, 'fallback', '$failedHost 不可达，已改用 $usedHost');
+    if (_fallbackNoticeShown) return;
+    _fallbackNoticeShown = true;
     fallbackNotice.value = (pinned: failedHost, active: usedHost);
   }
 
+  /// 清掉当前待展示的提示；不会重置「整个进程只提示一次」的标记。
   static void clearFallbackNotice() => fallbackNotice.value = null;
 
   List<LineDiag> get diagnostics => List.unmodifiable(_diag.reversed);
