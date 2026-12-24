@@ -25,7 +25,7 @@ void main() {
       await pool.markWorking(backup);
 
       final rewritten = pool.rewriteToActiveLine(
-          'https://dy.moneyfly.top/api/v1/client/subscribe?$_token&type=clash');
+          'https://moneyfly.dpdns.org/api/v1/client/subscribe?$_token&type=clash');
       final host = Uri.parse(backup).host;
       expect(rewritten, contains(host), reason: '必须改写到当前线路的域名');
       expect(rewritten, contains('/api/v1/client/subscribe'), reason: 'path 不能变');
@@ -37,7 +37,7 @@ void main() {
       final pool = ServerPool.instance;
       await pool.setCustom('http://192.168.1.5:8000');
       final rewritten = pool.rewriteToActiveLine(
-          'https://dy.moneyfly.top/api/v1/client/subscribe?$_token');
+          'https://moneyfly.dpdns.org/api/v1/client/subscribe?$_token');
       expect(rewritten, startsWith('http://192.168.1.5:8000/api/v1/client/subscribe'));
       await pool.reset();
     });
@@ -48,6 +48,18 @@ void main() {
       final base = Uri.parse(pool.activeBase);
       final url = '${base.scheme}://${base.authority}/api/v1/client/subscribe?$_token';
       expect(pool.rewriteToActiveLine(url), '');
+    });
+
+    test('已下线的 dy 旧订阅地址仍会改写到当前服务器（旧缓存不能把客户卡死）', () async {
+      final pool = ServerPool.instance;
+      await pool.reset();
+      await pool.markWorking(pool.all[1]);
+      final rewritten = pool.rewriteToActiveLine(
+          'https://dy.moneyfly.top/api/v1/client/subscribe?$_token&type=clash');
+      expect(rewritten, contains(Uri.parse(pool.all[1]).host));
+      expect(rewritten, contains('/api/v1/client/subscribe'));
+      expect(rewritten, contains(_token));
+      await pool.reset();
     });
 
     test('池外域名（自建面板 / 第三方后端）**不**改写：换域名只在同一套后端之间进行', () async {
@@ -61,7 +73,7 @@ void main() {
         reason: '池外域名必须保持原样（否则自建面板会被改成别人的域名）',
       );
       expect(ServerPool.isPoolHost('my-own-panel.example'), isFalse);
-      expect(ServerPool.isPoolHost('dy.moneyfly.top'), isTrue);
+      expect(ServerPool.isPoolHost('moneyfly.dpdns.org'), isTrue);
       await pool.reset();
     });
 
@@ -78,7 +90,7 @@ void main() {
 
   group('候选顺序：当前线路最优先', () {
     const old = 'https://sub.moneyfly.dpdns.org/api/v1/client/subscribe?$_token&type=clash';
-    const primary = 'https://dy.moneyfly.top/api/v1/client/subscribe?$_token&type=clash';
+    const primary = 'https://moneyfly.dpdns.org/api/v1/client/subscribe?$_token&type=clash';
     const pinned = 'https://fastora.top/api/v1/client/subscribe?$_token&type=clash';
 
     test('pinned（新线路）排在「上次成功的旧域名」之前', () {
@@ -124,7 +136,7 @@ void main() {
     test('旧域名打不开时，第一次就试新线路（不再先撞旧域名）', () async {
       final tried = <String>[];
       final result = await SubscribeUrlFailover.fetchFirst(
-        primary: 'https://dy.moneyfly.top/api/v1/client/subscribe?$_token&type=clash',
+        primary: 'https://moneyfly.dpdns.org/api/v1/client/subscribe?$_token&type=clash',
         backups: const [
           'https://sub.moneyfly.dpdns.org/api/v1/client/subscribe?$_token&type=clash',
         ],
@@ -149,20 +161,20 @@ void main() {
     test('新线路也不可用时，仍按候选顺序继续兜底（不因新线路失败而彻底放弃）', () async {
       final tried = <String>[];
       final result = await SubscribeUrlFailover.fetchFirst(
-        primary: 'https://dy.moneyfly.top/api/v1/client/subscribe?$_token&type=clash',
+        primary: 'https://moneyfly.dpdns.org/api/v1/client/subscribe?$_token&type=clash',
         preferred: 'https://sub.moneyfly.dpdns.org/api/v1/client/subscribe?$_token&type=clash',
         pinned: 'https://fastora.top/api/v1/client/subscribe?$_token&type=clash',
         fetch: (u) async {
           final host = Uri.parse(u).host;
           tried.add(host);
-          if (host == 'dy.moneyfly.top') return _yaml;
+          if (host == 'moneyfly.dpdns.org') return _yaml;
           throw StateError('不可达: $u');
         },
         looksUsable: (raw) => raw.contains('proxies:'),
       );
 
       expect(tried.first, 'fastora.top', reason: '先试新线路');
-      expect(result.url, contains('dy.moneyfly.top'), reason: '新线路失败要能兜底到主地址');
+      expect(result.url, contains('moneyfly.dpdns.org'), reason: '新线路失败要能兜底到主地址');
     });
   });
 }

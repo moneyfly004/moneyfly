@@ -223,7 +223,7 @@ void main() {
       // _nodesFromYamlMap，所以正常路径下它们到不了 buildProbe。
       const yaml = '''
 proxies:
-  - {name: "📢 官网: dy.moneyfly.top", type: socks5, server: baidu.com, port: 1234}
+  - {name: "📢 官网: moneyfly.dpdns.org", type: socks5, server: baidu.com, port: 1234}
   - {name: "💬 客服", type: socks5, server: baidu.com, port: 1234}
   - {name: "香港-01", type: socks5, server: 1.2.3.4, port: 1080}
 ''';
@@ -252,7 +252,7 @@ proxies:
       };
       final tester = SpeedTester();
       final res = await tester.testAll([
-        _node('📢 官网: dy.moneyfly.top', server: 'baidu.com', port: 1234),
+        _node('📢 官网: moneyfly.dpdns.org', server: 'baidu.com', port: 1234),
         _node('香港-01'),
       ]);
       expect(probed, ['香港-01'], reason: '占位项不该被真实探测');

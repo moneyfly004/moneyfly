@@ -38,10 +38,10 @@ const _countries = ['HK', 'JP', 'US', 'KR', 'SG', 'TW', 'GB', 'DE', 'CA', 'AU', 
 
 Future<void> _pumpHome(WidgetTester tester, Size size,
     {bool blocked = false, bool withUnknown = true}) async {
-  final dio = Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'));
+  final dio = Dio(BaseOptions(baseUrl: 'https://moneyfly.dpdns.org/api/v1'));
   final adapter = DioAdapter(dio: dio);
   adapter.onGet('/user/subscribe', (s) => s.reply(200, _env({
-        'subscribe_url': 'https://dy.moneyfly.top/api/v1/client/subscribe',
+        'subscribe_url': 'https://moneyfly.dpdns.org/api/v1/client/subscribe',
         'expire_time': blocked ? '2020-01-01T08:00:00' : '2032-06-06 08:00:00',
         'device_limit': 600,
         'current_devices': 3,

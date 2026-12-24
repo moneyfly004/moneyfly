@@ -67,7 +67,7 @@ class StubAdapter implements HttpClientAdapter {
 }
 
 Dio _stubDio(List<Call> calls) =>
-    Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'))
+    Dio(BaseOptions(baseUrl: 'https://moneyfly.dpdns.org/api/v1'))
       ..httpClientAdapter = StubAdapter(calls);
 
 void _bigScreen(WidgetTester tester) {

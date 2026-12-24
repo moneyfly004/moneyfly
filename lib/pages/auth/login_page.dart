@@ -6,11 +6,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/api/endpoints.dart';
+import '../../core/api/server_pool.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/services/login_lock.dart';
 import '../../l10n/app_strings.dart';
 import '../../main.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/server_picker.dart';
 import 'forgot_password_page.dart';
 import 'register_page.dart';
 
@@ -36,6 +38,9 @@ class _LoginPageState extends State<LoginPage> {
   @override
   void initState() {
     super.initState();
+    ServerPool.instance.ensureLoaded().then((_) {
+      if (mounted) setState(() {});
+    });
     // 恢复「自动登录」开关状态（与 SessionState.restore 联动）
     SharedPreferences.getInstance()
         .then((p) => p.getBool(_autoLoginKey))
@@ -93,33 +98,114 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
     setState(() => _loading = true);
+    Object? error;
     try {
       await AuthService.instance.login(_account.text, _password.text);
-      if (mounted) context.read<SessionState>().setLoggedIn(true);
     } catch (e) {
-      final msg = ApiClient.errorMsg(e);
-      // ① 限流 / 锁定：服务端 429（按 IP 限流 或 失败次数锁定）——必须专门提示：
-      //    这两种情况下密码是对的却登不进，用户只会反复点，反而让限流一直不解除。
-      final limit = parseRateLimit(e, path: Endpoints.login);
-      if (limit != null) {
-        _startCooldown(limit.cooldown);
-        _showRateLimitDialog(limit);
-        return;
-      }
-      // ② 账号被禁用：后端登录返回 403「账户已被禁用…」——弹窗明确提示，
-      // 而不是普通 toast（用户需要知道不是密码错、且无法自助解决）
-      final m = msg.toLowerCase();
-      if (msg.contains('禁用') ||
-          msg.contains('禁止') ||
-          m.contains('disabled') ||
-          m.contains('banned')) {
-        _showDisabledDialog(msg);
-      } else {
-        _toast(msg);
-      }
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      error = e;
     }
+    if (!mounted) return;
+    setState(() => _loading = false);
+    if (error == null) {
+      context.read<SessionState>().setLoggedIn(true);
+      return;
+    }
+    await _handleLoginError(error);
+  }
+
+  Future<void> _handleLoginError(Object e) async {
+    final msg = ApiClient.errorMsg(e);
+    // ① 限流 / 锁定：服务端 429（按 IP 限流 或 失败次数锁定）——必须专门提示：
+    //    这两种情况下密码是对的却登不进，用户只会反复点，反而让限流一直不解除。
+    final limit = parseRateLimit(e, path: Endpoints.login);
+    if (limit != null) {
+      _startCooldown(limit.cooldown);
+      _showRateLimitDialog(limit);
+      return;
+    }
+    // ② 账号被禁用：后端登录返回 403「账户已被禁用…」——弹窗明确提示，
+    // 而不是普通 toast（用户需要知道不是密码错、且无法自助解决）
+    final m = msg.toLowerCase();
+    if (msg.contains('禁用') ||
+        msg.contains('禁止') ||
+        m.contains('disabled') ||
+        m.contains('banned')) {
+      _showDisabledDialog(msg);
+      return;
+    }
+    if (ApiClient.isServerUnavailable(e)) {
+      // ③ 服务器不可用（域名失效 / 断网 / 5xx / 接口不存在）：
+      //    直接弹出服务器列表，选完自动重试登录。
+      await _promptSwitchServer(msg);
+      return;
+    }
+    // ④ 其他登录失败（账号密码错误等）：也给出换服务器的出口 —— 客户所在
+    //    网络可能只是当前域名被拦截，换一台服务器就能继续用。
+    await _showLoginFailedDialog(msg);
+  }
+
+  Future<void> _promptSwitchServer(String msg) async {
+    await ServerPool.instance.ensureLoaded();
+    if (!mounted) return;
+    final current = serverDisplayForBase(ServerPool.instance.activeBase);
+    final picked = await showServerPickerDialog(
+      context,
+      message: '${AppStrings.t('login_server_unreachable')}\n'
+          '${AppStrings.t('login_current_server', {'server': current})}\n'
+          '$msg',
+    );
+    if (picked == null || !mounted) return;
+    final changed = await applyServerPick(context, picked);
+    if (!changed || !mounted) return;
+    setState(() {});
+    await _login(); // 换服务器后直接重试
+  }
+
+  Future<void> _showLoginFailedDialog(String msg) async {
+    await ServerPool.instance.ensureLoaded();
+    if (!mounted) return;
+    final current = serverDisplayForBase(ServerPool.instance.activeBase);
+    final wantSwitch = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: MFColors.card2,
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(18))),
+        title: Text(AppStrings.t('login_failed_title'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        content: Text(
+          '$msg\n\n${AppStrings.t('login_server_hint')}\n'
+          '${AppStrings.t('login_current_server', {'server': current})}',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 13, color: MFColors.txt2, height: 1.7),
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(AppStrings.t('ok_btn')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(AppStrings.t('settings_server_line_notice_action')),
+          ),
+        ],
+      ),
+    );
+    if (wantSwitch == true && mounted) {
+      final picked = await showServerPickerDialog(context);
+      if (picked == null || !mounted) return;
+      await applyServerPick(context, picked);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _pickServer() async {
+    final picked = await showServerPickerDialog(context);
+    if (picked == null || !mounted) return;
+    final changed = await applyServerPick(context, picked);
+    if (changed && mounted) setState(() {});
   }
 
   void _showRateLimitDialog(RateLimitInfo info) {
@@ -240,7 +326,15 @@ class _LoginPageState extends State<LoginPage> {
                 child: Text(AppStrings.t('slogan'),
                     style: TextStyle(fontSize: 12.5, color: MFColors.txt3, letterSpacing: 3)),
               ),
-              SizedBox(height: compact ? 24 : 44),
+              SizedBox(height: compact ? 16 : 28),
+              Center(
+                child: _ServerPill(
+                  label: AppStrings.t('login_server'),
+                  value: serverDisplayForBase(ServerPool.instance.activeBase),
+                  onTap: _loading ? null : () => unawaited(_pickServer()),
+                ),
+              ),
+              SizedBox(height: compact ? 18 : 30),
               _Field(
                 label: AppStrings.t('account_label'),
                 controller: _account,
@@ -372,6 +466,56 @@ class _LinkTap extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 44),
           child: Center(widthFactor: 1, heightFactor: 1, child: child),
+        ),
+      ),
+    );
+  }
+}
+
+/// 登录页顶部可点击的服务器胶囊：只展示「服务器1 · 脱敏地址」。
+class _ServerPill extends StatelessWidget {
+  const _ServerPill({
+    required this.label,
+    required this.value,
+    this.onTap,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: MFColors.card2,
+      borderRadius: BorderRadius.circular(99),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(99),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(color: MFColors.line),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.dns_outlined, size: 15, color: MFColors.brand),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  '$label  $value',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: MFColors.txt2),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(Icons.expand_more, size: 16, color: MFColors.txt3),
+            ],
+          ),
         ),
       ),
     );

@@ -25,7 +25,7 @@ Map<String, dynamic> env(dynamic data) => {
     };
 
 Dio mockDio(void Function(DioAdapter adapter) routes) {
-  final dio = Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'));
+  final dio = Dio(BaseOptions(baseUrl: 'https://moneyfly.dpdns.org/api/v1'));
   final adapter = DioAdapter(dio: dio);
   dio.httpClientAdapter = adapter;
   routes(adapter);
@@ -76,7 +76,7 @@ void main() {
   group('首页', () {
     Map<String, dynamic> stubSubInfo() => {
           'subscribe_url':
-              'https://dy.moneyfly.top/api/v1/client/subscribe?token=t&type=clash',
+              'https://moneyfly.dpdns.org/api/v1/client/subscribe?token=t&type=clash',
           'expire_time': '2032-06-06 08:00:00',
           'device_limit': 600,
           'current_devices': 3,
@@ -131,7 +131,7 @@ void main() {
     testWidgets('套餐到期 → 顶部横幅引导去续费，且显示「已到期」', (tester) async {
       await pumpHome(tester, {
         'subscribe_url':
-            'https://dy.moneyfly.top/api/v1/client/subscribe?token=t&type=clash',
+            'https://moneyfly.dpdns.org/api/v1/client/subscribe?token=t&type=clash',
         'expire_time': '2020-01-01T08:00:00',
         'device_limit': 3,
         'current_devices': 3,
@@ -149,7 +149,7 @@ void main() {
     testWidgets('设备数已达上限 → 横幅提示上限并引导管理设备/升级', (tester) async {
       await pumpHome(tester, {
         'subscribe_url':
-            'https://dy.moneyfly.top/api/v1/client/subscribe?token=t&type=clash',
+            'https://moneyfly.dpdns.org/api/v1/client/subscribe?token=t&type=clash',
         'expire_time': '2032-06-06 08:00:00',
         'device_limit': 3,
         'current_devices': 3,
@@ -166,7 +166,7 @@ void main() {
     testWidgets('正常账号但节点为空 → 提示重试而非「去开通」', (tester) async {
       await pumpHome(tester, {
         'subscribe_url':
-            'https://dy.moneyfly.top/api/v1/client/subscribe?token=t&type=clash',
+            'https://moneyfly.dpdns.org/api/v1/client/subscribe?token=t&type=clash',
         'expire_time': '2032-06-06 08:00:00',
         'device_limit': 3,
         'current_devices': 1,
@@ -185,7 +185,7 @@ void main() {
   group('首页·类型化连接失败引导', () {
     Map<String, dynamic> sub() => {
           'subscribe_url':
-              'https://dy.moneyfly.top/api/v1/client/subscribe?token=t&type=clash',
+              'https://moneyfly.dpdns.org/api/v1/client/subscribe?token=t&type=clash',
           'expire_time': '2032-06-06 08:00:00',
           'device_limit': 600,
           'current_devices': 3,

@@ -27,7 +27,7 @@ Map<String, dynamic> _env(dynamic data) =>
     {'success': true, 'code': 0, 'message': '', 'data': data};
 
 Map<String, dynamic> _subInfo() => {
-      'subscribe_url': 'https://dy.moneyfly.top/api/v1/client/subscribe',
+      'subscribe_url': 'https://moneyfly.dpdns.org/api/v1/client/subscribe',
       'expire_time': '2032-06-06 08:00:00',
       'device_limit': 600,
       'current_devices': 3,
@@ -75,7 +75,7 @@ void main() {
   });
 
   testWidgets('冷启动「订阅在途」时显示「正在更新订阅」，不显示加载失败', (tester) async {
-    final dio = Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'));
+    final dio = Dio(BaseOptions(baseUrl: 'https://moneyfly.dpdns.org/api/v1'));
     final adapter = DioAdapter(dio: dio);
     _mock(adapter);
     ApiClient.debugDio = dio;
@@ -104,7 +104,7 @@ void main() {
   });
 
   testWidgets('加载结束后「正在更新订阅」必须收起（不会无限挂在页面上）', (tester) async {
-    final dio = Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'));
+    final dio = Dio(BaseOptions(baseUrl: 'https://moneyfly.dpdns.org/api/v1'));
     final adapter = DioAdapter(dio: dio);
     _mock(adapter);
     ApiClient.debugDio = dio;

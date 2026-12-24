@@ -4,7 +4,7 @@ import 'package:moneyfly/core/services/subscribe_url_failover.dart';
 void main() {
   group('SubscribeUrlFailover', () {
     const primary =
-        'https://dy.moneyfly.top/api/v1/client/subscribe?token=abc123&type=clash';
+        'https://sub.fastora.top/api/v1/client/subscribe?token=abc123&type=clash';
     const backup1 =
         'https://moneyfly.dpdns.org/api/v1/client/subscribe?token=abc123&type=clash';
     const backup2 =
@@ -153,7 +153,7 @@ void main() {
       ];
       const token = 'abc123';
       final tried = <String>[];
-      final primary = 'https://dy.moneyfly.top/api/v1/client/subscribe?token=$token';
+      final primary = 'https://start.example/api/v1/client/subscribe?token=$token';
       final backups = [for (final h in hosts) '$h/api/v1/client/subscribe?token=$token'];
 
       final r = await SubscribeUrlFailover.fetchFirst(

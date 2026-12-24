@@ -72,7 +72,7 @@ ResponseBody _fail(String msg) =>
     _body({'success': false, 'code': 1, 'message': msg, 'data': null});
 
 Dio _dio(HttpClientAdapter adapter) {
-  final dio = Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'));
+  final dio = Dio(BaseOptions(baseUrl: 'https://moneyfly.dpdns.org/api/v1'));
   dio.httpClientAdapter = adapter;
   return dio;
 }
@@ -424,7 +424,7 @@ void main() {
   group('问题4：错误态可滚动 + 长错误不溢出', () {
     // 后端原始错误：长度不可控（这里塞 60 遍 + 一条长 URL）
     final longError =
-        '服务器开小差了，请稍后重试。' * 60 + 'https://dy.moneyfly.top/api/v1/orders?page=1&size=100';
+        '服务器开小差了，请稍后重试。' * 60 + 'https://moneyfly.dpdns.org/api/v1/orders?page=1&size=100';
 
     final pages = <String, Widget>{
       '订单页': const OrdersPage(),

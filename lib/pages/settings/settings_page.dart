@@ -21,6 +21,7 @@ import '../../theme/theme_controller.dart';
 import '../../widgets/mf_input.dart';
 import '../../widgets/tun_elevation_dialog.dart';
 import '../../widgets/mf_row.dart';
+import '../../widgets/server_picker.dart';
 import '../auth/change_password_page.dart';
 import '../devices/devices_page.dart';
 import 'access_page.dart';
@@ -124,7 +125,7 @@ class _SettingsPageState extends State<SettingsPage> {
               for (final g in groups) ...g,
               const SizedBox(height: 12),
               Center(
-                child: Text('MoneyFly v${UpdateInfo.currentVersion} · dy.moneyfly.top',
+                child: Text('MoneyFly v${UpdateInfo.currentVersion}',
                     style: TextStyle(fontSize: 10.5, color: MFColors.txt3, fontFamily: kNumFont)),
               ),
             ],
@@ -820,124 +821,33 @@ class _SettingsPageState extends State<SettingsPage> {
     return (host != null && host.isNotEmpty) ? host : u;
   }
 
-  String _serverLineLabel() {
-    final pool = ServerPool.instance;
-    if (pool.fellBackFromPin) return '${pool.activeHost} · 兜底';
-    if (pool.usingCustom) return '${pool.activeHost} · 自定义';
-    return pool.activeHost;
-  }
+  String _serverLineLabel() =>
+      serverLabelForBase(ServerPool.instance.activeBase);
 
   String _serverLineDesc() {
     final pool = ServerPool.instance;
     if (pool.fellBackFromPin) {
       return AppStrings.t('settings_server_line_pinned', {
-        'pinned': pool.userPinnedHost,
-        'active': pool.activeHost,
+        'pinned': serverDisplayForHost(pool.userPinnedHost),
+        'active': serverDisplayForHost(pool.activeHost),
       });
     }
-    return AppStrings.t('settings_server_line_desc');
+    return '${AppStrings.t('settings_server_line_desc')} · '
+        '${serverDisplayForBase(pool.activeBase)}';
   }
 
   Future<void> _pickServerLine() async {
     final pool = ServerPool.instance;
     await pool.ensureLoaded();
     if (!mounted) return;
-    final all = pool.all;
-    final picked = await showDialog<String>(
-      context: context,
-      builder: (_) => SimpleDialog(
-        backgroundColor: MFColors.card2,
-        title: Text(AppStrings.t('settings_server_line'),
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-        children: [
-          if (pool.fellBackFromPin)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, '__back_to_pin__'),
-              child: Text(
-                AppStrings.t('settings_server_line_back_to_pin',
-                    {'host': pool.userPinnedHost}),
-                style: TextStyle(color: MFColors.brandLight),
-              ),
-            ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, '__auto__'),
-            child: Text(
-              AppStrings.t('settings_server_line_auto'),
-              style: TextStyle(
-                  color: pool.usingCustom || pool.activeIndex != 0
-                      ? MFColors.txt
-                      : MFColors.brandLight),
-            ),
-          ),
-          for (final base in all)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, base),
-              child: Text(
-                '${Uri.tryParse(base)?.host ?? base}'
-                '${base == pool.activeBase ? '  ✓' : ''}',
-                style: TextStyle(
-                    color: base == pool.activeBase
-                        ? MFColors.brandLight
-                        : MFColors.txt),
-              ),
-            ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, '__custom__'),
-            child: Text(AppStrings.t('settings_server_line_custom'),
-                style: TextStyle(color: MFColors.txt)),
-          ),
-        ],
-      ),
-    );
+    final picked = await showServerPickerDialog(context);
     if (picked == null || !mounted) return;
-
-    if (picked == '__back_to_pin__') {
-      // ② 一键回到用户选的线路：清掉它的失败冷却并记为生效线路，
-      // 然后立刻重拉（下面的 _refreshAfterLineSwitch 会带你走一遍）
-      await pool.retryUserPinnedLine();
-    } else if (picked == '__auto__') {
-      await pool.reset();
-    } else if (picked == '__custom__') {
-      final ctrl = TextEditingController(text: pool.usingCustom ? pool.activeHost : '');
-      final input = await showDialog<String>(
-        context: context,
-        builder: (_) => AlertDialog(
-          backgroundColor: MFColors.card2,
-          title: Text(AppStrings.t('settings_server_line'),
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-          content: TextField(
-            controller: ctrl,
-            autofocus: true,
-            style: TextStyle(color: MFColors.txt),
-            decoration: mfInput(hint: AppStrings.t('settings_server_line_custom_hint')),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(AppStrings.t('cancel_text'))),
-            TextButton(
-                onPressed: () => Navigator.pop(context, ctrl.text.trim()),
-                child: Text(AppStrings.t('save'),
-                    style: TextStyle(color: MFColors.brandLight))),
-          ],
-        ),
-      );
-      if (input == null || !mounted) return;
-      final normalized = ServerPool.normalizeBase(input);
-      if (normalized.isEmpty) {
-        _toast(AppStrings.t('settings_server_line_custom_bad'));
-        return;
-      }
-      await pool.setCustom(normalized);
-    } else {
-      await pool.markWorking(picked);
-    }
-    if (!mounted) return;
-    // 用户已经做出新选择 → 之前的兜底提示过期，清掉避免首页再弹
-    ServerPool.clearFallbackNotice();
+    final changed = await applyServerPick(context, picked);
+    if (!changed || !mounted) return;
     setState(() {});
-    _toast(AppStrings.t('settings_server_line_switched')
-        .replaceAll('{host}', pool.activeHost));
+    _toast(AppStrings.t('settings_server_line_switched', {
+      'host': serverDisplayForBase(pool.activeBase),
+    }));
     // 换线路后**立刻用新线路的域名重拉账号与订阅**：
     // 只改地址不重拉的话，本次会话（以及重启前的每次自动刷新）仍然沿用旧域名
     // 拉到的内容/旧域名的订阅地址，用户看到的还是「换了线路照样拉取失败」。

@@ -33,9 +33,7 @@ class ServerPool {
   static final ServerPool instance = ServerPool._();
 
   static final List<String> domains = _decodeAll(const [
-    // https://dy.moneyfly.top/api/v1 —— 主域名（官网）
-    'Mi4uKilgdXU+I3Q3NTQ/Izw2I3QuNSp1OyozdSxr',
-    // https://moneyfly.dpdns.org/api/v1
+    // https://moneyfly.dpdns.org/api/v1 —— 主域名
     'Mi4uKilgdXU3NTQ/Izw2I3Q+Kj40KXQ1KD11OyozdSxr',
     // https://sub.moneyfly.dpdns.org/api/v1
     'Mi4uKilgdXUpLzh0NzU0PyM8NiN0Pio+NCl0NSg9dTsqM3Usaw==',
@@ -53,6 +51,23 @@ class ServerPool {
   static const _prefsKeyCustom = 'serverPoolCustomBase';
   static const _prefsKeyUserPin = 'serverPoolUserPin';
   static const _prefsKeyFailUntil = 'serverPoolFailUntil';
+  // 域名池结构版本：移除失效主域名后，旧版本存的下标/排名需要按主机名迁移，
+  // 否则「旧下标 1」会被错误解释成新列表里的另一台服务器。
+  static const _prefsKeyPoolV2 = 'serverPoolDomainsV2';
+
+  // 旧版（v2.2.43 及以前）域名池顺序，仅用于把旧持久化下标迁移到新列表。
+  static const _legacyHosts = [
+    'dy.moneyfly.top',
+    'moneyfly.dpdns.org',
+    'sub.moneyfly.dpdns.org',
+    'new.moneyfly.dpdns.org',
+    'sub.fastora.top',
+    'fastora.top',
+  ];
+
+  // 已下线的域名不再作为服务器，但旧订阅 / 旧缓存里仍可能带有它：
+  // 改写订阅地址时要认得出并换成当前服务器，不能让客户一直撞已经失效的域名。
+  static const _retiredHosts = ['dy.moneyfly.top'];
 
   static const failCooldown = Duration(minutes: 10);
 
@@ -64,6 +79,23 @@ class ServerPool {
             for (final c in base64.decode(e)) c ^ 0x5A,
           ]),
       ];
+
+  /// 内置服务器序号（从 0 开始）；自定义/未知返回 -1。
+  int builtinIndexOf(String base) {
+    final normalized = normalizeBase(base);
+    if (normalized.isEmpty) return -1;
+    return domains.indexOf(normalized);
+  }
+
+  int? builtinIndexOfHost(String host) {
+    final h = host.trim().toLowerCase();
+    if (h.isEmpty) return null;
+    for (var i = 0; i < domains.length; i++) {
+      final dh = Uri.tryParse(domains[i])?.host.toLowerCase();
+      if (dh == h) return i;
+    }
+    return null;
+  }
 
   int _index = 0;
   String _custom = '';
@@ -78,6 +110,9 @@ class ServerPool {
 
   String get customBase => _custom;
   bool get usingCustom => _custom.isNotEmpty;
+
+  /// 未固定服务器、也未使用自定义地址 → 自动选择模式。
+  bool get isAuto => _userPin.isEmpty && _custom.isEmpty;
 
   String get userPinnedBase => _userPin;
 
@@ -181,6 +216,48 @@ class ServerPool {
     return v.toLowerCase();
   }
 
+  /// 界面脱敏：`moneyfly.dpdns.org` → `mo***ly.d***s.org`。
+  /// 保留 TLD、各段首尾字符，中间一律替换为 `***`；IP 每段同样打码。
+  static String maskHost(String urlOrHost) {
+    final raw = urlOrHost.trim();
+    if (raw.isEmpty) return '';
+    final u = Uri.tryParse(raw.contains('://') ? raw : 'https://$raw');
+    final host = (u != null && u.host.isNotEmpty) ? u.host : raw;
+    final h = host.toLowerCase();
+    if (h.isEmpty) return '';
+    if (h.contains(':')) {
+      // IPv6：只保留首尾，避免泄漏完整地址
+      if (h.length <= 6) return '***';
+      return '${h.substring(0, 2)}***${h.substring(h.length - 2)}';
+    }
+    final parts = h.split('.').where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return '';
+    final isIpv4 =
+        parts.length == 4 && parts.every((p) => int.tryParse(p) != null);
+    if (isIpv4) return parts.map(_maskLabel).join('.');
+    final tld = parts.removeLast();
+    if (parts.isEmpty) return _maskLabel(tld);
+    return '${parts.map(_maskLabel).join('.')}.$tld';
+  }
+
+  static String maskBase(String base) {
+    final raw = base.trim();
+    if (raw.isEmpty) return '';
+    final u = Uri.tryParse(raw.contains('://') ? raw : 'https://$raw');
+    if (u == null || u.host.isEmpty) return maskHost(raw);
+    final port = u.hasPort ? ':${u.port}' : '';
+    return '${maskHost(u.host)}$port';
+  }
+
+  static String _maskLabel(String s) {
+    if (s.isEmpty) return '';
+    if (s.length <= 2) return '***';
+    if (s.length <= 4) {
+      return '${s.substring(0, 1)}***${s.substring(s.length - 1)}';
+    }
+    return '${s.substring(0, 2)}***${s.substring(s.length - 2)}';
+  }
+
   void _persistFailures() {
     final now = DateTime.now().millisecondsSinceEpoch;
     final live = <String, int>{
@@ -214,16 +291,24 @@ class ServerPool {
 
   static String _notifiedPair = '';
 
-  void noteEffectiveLine(String usedBaseOrUrl) {
-    if (_userPin.isEmpty) return;
+  void noteEffectiveLine(String usedBaseOrUrl, {String? failedBaseOrUrl}) {
     final usedHost = _hostOf(usedBaseOrUrl);
+    if (usedHost.isEmpty) return;
     final pinHost = userPinnedHost;
-    if (usedHost.isEmpty || pinHost.isEmpty || usedHost == pinHost) return;
-    final pair = '$pinHost→$usedHost';
+    String failedHost = '';
+    if (pinHost.isNotEmpty && usedHost != pinHost) {
+      failedHost = pinHost; // 用户所选线路不可达 → 优先说明所选线路
+    } else if (failedBaseOrUrl != null) {
+      // 没有固定线路时：本次请求从哪个域名失败并换了线路，也要提示用户。
+      final fh = _hostOf(failedBaseOrUrl);
+      if (fh.isNotEmpty && fh != usedHost) failedHost = fh;
+    }
+    if (failedHost.isEmpty) return;
+    final pair = '$failedHost→$usedHost';
     if (pair == _notifiedPair) return;
     _notifiedPair = pair;
-    noteDiag(usedHost, 'fallback', '用户所选 $pinHost 不可达，已改用 $usedHost');
-    fallbackNotice.value = (pinned: pinHost, active: usedHost);
+    noteDiag(usedHost, 'fallback', '$failedHost 不可达，已改用 $usedHost');
+    fallbackNotice.value = (pinned: failedHost, active: usedHost);
   }
 
   static void clearFallbackNotice() => fallbackNotice.value = null;
@@ -269,8 +354,9 @@ class ServerPool {
     if (u == null || u.host.isEmpty) return '';
     final scheme = u.scheme.toLowerCase();
     if (scheme != 'http' && scheme != 'https') return '';
-    // 池外域名不改写（用户自建面板 / 第三方后端）
-    if (!_isPoolHost(u.host)) return '';
+    // 池外域名不改写（用户自建面板 / 第三方后端）；已下线域名的旧地址例外，
+    // 它们仍属于同一套后端，必须改写到当前可用服务器。
+    if (!_isPoolHost(u.host) && !_isRetiredHost(u.host)) return '';
     final authority = activeAuthority;
     if (authority.isEmpty) return '';
     final target = Uri.tryParse(authority);
@@ -294,23 +380,83 @@ class ServerPool {
 
   static bool isPoolHost(String host) => _isPoolHost(host);
 
+  static bool _isRetiredHost(String host) {
+    final h = host.trim().toLowerCase();
+    return _retiredHosts.contains(h);
+  }
+
   int get activeIndex => _index;
+
+  int _migratedIndex(int legacyIndex) {
+    if (legacyIndex < 0 || legacyIndex >= _legacyHosts.length) return 0;
+    final host = _legacyHosts[legacyIndex];
+    final i = domains
+        .indexWhere((d) => Uri.tryParse(d)?.host.toLowerCase() == host);
+    return i >= 0 ? i : 0;
+  }
+
+  List<int> _migrateRank(String raw) {
+    final out = <int>[];
+    for (final part in raw.split(',')) {
+      final old = int.tryParse(part.trim());
+      if (old == null || old < 0 || old >= _legacyHosts.length) continue;
+      final host = _legacyHosts[old];
+      final i = domains
+          .indexWhere((d) => Uri.tryParse(d)?.host.toLowerCase() == host);
+      if (i >= 0 && !out.contains(i)) out.add(i);
+    }
+    return out;
+  }
+
+  String _migratePin(String oldPin) {
+    if (oldPin.isEmpty) return '';
+    final host = _hostOf(oldPin);
+    if (host == 'dy.moneyfly.top') return ''; // 已下线主域名，不再固定到它
+    for (final d in domains) {
+      if (Uri.tryParse(d)?.host.toLowerCase() == host) return d;
+    }
+    return oldPin; // 用户自定义域名保持不变
+  }
 
   Future<void> ensureLoaded() async {
     if (_loaded) return;
     _loaded = true;
     try {
       final p = await SharedPreferences.getInstance();
-      final idx = p.getInt(_prefsKeyIndex) ?? 0;
-      if (idx >= 0 && idx < domains.length) _index = idx;
-      _custom = (p.getString(_prefsKeyCustom) ?? '').trim();
-      _hasWorking = p.getBool(_prefsKeyHasWorking) ?? false;
-      _rank = (p.getString(_prefsKeyRank) ?? '')
-          .split(',')
-          .map((e) => int.tryParse(e.trim()) ?? -1)
-          .where((i) => i >= 0 && i < domains.length)
-          .toList();
-      _userPin = normalizeBase(p.getString(_prefsKeyUserPin) ?? '');
+      final migrated = p.getBool(_prefsKeyPoolV2) ?? false;
+      if (!migrated) {
+        // 旧域名池（含已失效的 dy.moneyfly.top）→ 新域名池：按主机名迁移，
+        // 避免旧下标被错误解释成新列表里的另一台服务器。
+        final legacyIndex = p.getInt(_prefsKeyIndex) ?? 0;
+        _index = _migratedIndex(legacyIndex);
+        _custom = (p.getString(_prefsKeyCustom) ?? '').trim();
+        _hasWorking = p.getBool(_prefsKeyHasWorking) ?? false;
+        _rank = _migrateRank(p.getString(_prefsKeyRank) ?? '');
+        _userPin = _migratePin(normalizeBase(p.getString(_prefsKeyUserPin) ?? ''));
+        await p.setBool(_prefsKeyPoolV2, true);
+        await p.setInt(_prefsKeyIndex, _index);
+        if (_rank.isEmpty) {
+          await p.remove(_prefsKeyRank);
+        } else {
+          await p.setString(_prefsKeyRank, _rank.join(','));
+        }
+        if (_userPin.isEmpty) {
+          await p.remove(_prefsKeyUserPin);
+        } else {
+          await p.setString(_prefsKeyUserPin, _userPin);
+        }
+      } else {
+        final idx = p.getInt(_prefsKeyIndex) ?? 0;
+        if (idx >= 0 && idx < domains.length) _index = idx;
+        _custom = (p.getString(_prefsKeyCustom) ?? '').trim();
+        _hasWorking = p.getBool(_prefsKeyHasWorking) ?? false;
+        _rank = (p.getString(_prefsKeyRank) ?? '')
+            .split(',')
+            .map((e) => int.tryParse(e.trim()) ?? -1)
+            .where((i) => i >= 0 && i < domains.length)
+            .toList();
+        _userPin = normalizeBase(p.getString(_prefsKeyUserPin) ?? '');
+      }
       final failRaw = p.getString(_prefsKeyFailUntil) ?? '';
       if (failRaw.isNotEmpty) {
         final decoded = jsonDecode(failRaw);
@@ -541,7 +687,8 @@ Interceptor buildServerFailoverInterceptor(Dio dio,
         try {
           final retried = await dio.fetch(opts);
           ServerPool.instance.noteDomainSuccess(next);
-          ServerPool.instance.noteEffectiveLine(next);
+          ServerPool.instance
+              .noteEffectiveLine(next, failedBaseOrUrl: current);
           unawaited(ServerPool.instance.markWorking(next));
           h.resolve(retried);
           return;

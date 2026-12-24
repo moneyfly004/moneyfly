@@ -36,7 +36,7 @@ Widget _wrap(Widget child) => MaterialApp(
     );
 
 Future<void> _pumpHome(WidgetTester tester) async {
-  final dio = Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'));
+  final dio = Dio(BaseOptions(baseUrl: 'https://moneyfly.dpdns.org/api/v1'));
   final adapter = DioAdapter(dio: dio);
   adapter.onGet('/user/subscribe', (s) => s.reply(200, _env({
         'subscribe_url': 'https://x/subscribe?token=t',

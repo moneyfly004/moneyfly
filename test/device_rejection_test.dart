@@ -8,7 +8,7 @@ import 'package:moneyfly/l10n/app_strings.dart';
 
 String _rejectionPayload({String reason = '设备数量超限', String solution = '当前设备 6/5，请在官网删除不使用的设备'}) => '''
 proxies:
-  - {name: "📢 官网: https://dy.moneyfly.top", server: baidu.com, port: 1234, type: ss, password: info, cipher: aes-128-gcm}
+  - {name: "📢 官网: https://moneyfly.dpdns.org", server: baidu.com, port: 1234, type: ss, password: info, cipher: aes-128-gcm}
   - {name: "❌ 原因: $reason", server: baidu.com, port: 1234, type: ss, password: error, cipher: aes-128-gcm}
   - {name: "💡 解决: $solution", server: baidu.com, port: 1234, type: ss, password: error, cipher: aes-128-gcm}
   - {name: "💬 客服: 请在系统设置中配置", server: baidu.com, port: 1234, type: ss, password: error, cipher: aes-128-gcm}
@@ -16,7 +16,7 @@ proxies:
 
 String _normalPayload() => '''
 proxies:
-  - {name: "📢 官网: https://dy.moneyfly.top", server: baidu.com, port: 1234, type: ss, password: info, cipher: aes-128-gcm}
+  - {name: "📢 官网: https://moneyfly.dpdns.org", server: baidu.com, port: 1234, type: ss, password: info, cipher: aes-128-gcm}
   - {name: "到期: 2027-01-01", server: baidu.com, port: 1234, type: ss, password: info, cipher: aes-128-gcm}
   - {name: "香港-1", server: 198.51.100.10, port: 443, type: ss, password: pw, cipher: aes-128-gcm}
 ''';

@@ -16,6 +16,7 @@ import '../../core/services/update_service.dart';
 import '../../widgets/subscribe_issue.dart';
 import '../../widgets/connect_switch.dart';
 import '../../widgets/update_prompt.dart';
+import '../../widgets/server_picker.dart';
 import '../../core/api/api_client.dart';
 import '../../core/services/app_log.dart';
 import '../../core/platform/elevation.dart';
@@ -60,6 +61,9 @@ class _HomePageState extends State<HomePage>
   @override
   void initState() {
     super.initState();
+    ServerPool.instance.ensureLoaded().then((_) {
+      if (mounted) setState(() {});
+    });
     _ensureNodes();
     // 连接状态变化时启停呼吸动画
     ConnectionController.instance.addListener(_onConnChanged);
@@ -139,8 +143,8 @@ class _HomePageState extends State<HomePage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final msg = AppStrings.t('settings_server_line_fallback', {
-        'pinned': notice.pinned,
-        'active': notice.active,
+        'pinned': serverDisplayForHost(notice.pinned),
+        'active': serverDisplayForHost(notice.active),
       });
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -149,24 +153,30 @@ class _HomePageState extends State<HomePage>
           duration: const Duration(seconds: 8),
           action: SnackBarAction(
             label: AppStrings.t('settings_server_line_notice_action'),
-            onPressed: () async {
-              await ServerPool.instance.retryUserPinnedLine();
-              final host = ServerPool.instance.activeHost;
-              try {
-                await AccountService.instance.refresh(force: true);
-                final nodes =
-                    await SubscriptionService.instance.fetchNodes(force: true);
-                await ConnectionController.instance
-                    .applySubscriptionNodes(nodes);
-              } catch (e) {
-                AppLog.error('回到所选线路后刷新失败: $e');
-              }
-              if (!mounted) return;
-              _toast(AppStrings.t('settings_server_line_back_ok', {'host': host}));
-            },
+            onPressed: () => unawaited(_pickServerFromHome()),
           ),
         ));
     });
+  }
+
+  Future<void> _pickServerFromHome() async {
+    final pool = ServerPool.instance;
+    await pool.ensureLoaded();
+    if (!mounted) return;
+    final picked = await showServerPickerDialog(context);
+    if (picked == null || !mounted) return;
+    final changed = await applyServerPick(context, picked);
+    if (!changed || !mounted) return;
+    setState(() {});
+    _toast(AppStrings.t('settings_server_line_switched', {
+      'host': serverDisplayForBase(pool.activeBase),
+    }));
+    try {
+      await AccountService.instance.refresh(force: true);
+      await _ensureNodes(force: true);
+    } catch (e) {
+      AppLog.error('切换服务器后刷新失败: $e');
+    }
   }
 
   @override
@@ -840,14 +850,39 @@ class _HomePageState extends State<HomePage>
           // 套了黑底等于把品牌图标又变回「黑方块」，与产品要求（浏览器图标式标记）相悖。
           Image.asset('assets/moneyfly-logo.png', width: 36, height: 36),
           const SizedBox(width: 10),
-           Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('MoneyFly', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
-              Text(AppStrings.t('home_ready'), style: TextStyle(fontSize: 10.5, color: MFColors.txt3)),
-            ],
+          Expanded(
+            child: Tooltip(
+              message: AppStrings.t('home_server'),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => unawaited(_pickServerFromHome()),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('MoneyFly',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 15.5)),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            serverDisplayForBase(
+                                ServerPool.instance.activeBase),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 10.5, color: MFColors.txt3),
+                          ),
+                        ),
+                        Icon(Icons.expand_more,
+                            size: 13, color: MFColors.txt3),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
-          const Spacer(),
           IconButton(
             icon:  Icon(Icons.refresh, size: 20, color: MFColors.txt2),
             tooltip: AppStrings.t('refresh_sub'),

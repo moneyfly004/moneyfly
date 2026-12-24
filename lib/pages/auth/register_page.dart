@@ -18,7 +18,7 @@ class RegisterPage extends StatefulWidget {
 
   static Future<bool> Function(String url)? debugOpenUrlOverride;
 
-  static const docsUrl = 'https://dy.moneyfly.top';
+  static const docsUrl = 'https://moneyfly.dpdns.org';
 
   @override
   State<RegisterPage> createState() => _RegisterPageState();

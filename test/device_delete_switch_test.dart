@@ -27,7 +27,7 @@ Map<String, dynamic> _device(int id, String name) => {
     };
 
 Dio _mockDio({required bool allowDelete}) {
-  final dio = Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'));
+  final dio = Dio(BaseOptions(baseUrl: 'https://moneyfly.dpdns.org/api/v1'));
   final adapter = DioAdapter(dio: dio);
   dio.httpClientAdapter = adapter;
   adapter.onGet('/subscriptions/devices', (s) => s.reply(200, _env({

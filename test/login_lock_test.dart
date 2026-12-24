@@ -41,7 +41,7 @@ String _httpDate(DateTime utc) {
 }
 
 void main() {
-  group('识别：真实后端的两种 429（dy.moneyfly.top / LoginRateLimitMiddleware）', () {
+  group('识别：真实后端的两种 429（moneyfly.dpdns.org / LoginRateLimitMiddleware）', () {
     test('锁定态：「账户已被临时锁定15分钟」→ 抠出等待时长，按钮冷却仍只挡连点', () {
       final info = parseRateLimit(
         _dio(429, {

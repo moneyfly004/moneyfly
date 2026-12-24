@@ -31,7 +31,7 @@ Map<String, dynamic> _env(dynamic data) =>
     {'success': true, 'code': 0, 'message': '', 'data': data};
 
 Map<String, dynamic> _subInfo() => {
-      'subscribe_url': 'https://dy.moneyfly.top/api/v1/client/subscribe',
+      'subscribe_url': 'https://moneyfly.dpdns.org/api/v1/client/subscribe',
       'expire_time': '2032-06-06 08:00:00',
       'device_limit': 600,
       'current_devices': 3,
@@ -77,7 +77,7 @@ Future<void> _pump(WidgetTester tester, Widget page) async {
 }
 
 void _useDio(void Function(DioAdapter a) routes) {
-  final dio = Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'));
+  final dio = Dio(BaseOptions(baseUrl: 'https://moneyfly.dpdns.org/api/v1'));
   final adapter = DioAdapter(dio: dio);
   routes(adapter);
   dio.httpClientAdapter = adapter;

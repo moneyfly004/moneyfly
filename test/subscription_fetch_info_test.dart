@@ -42,7 +42,7 @@ class _RawAdapter implements HttpClientAdapter {
 }
 
 Dio _stub(String body, {int status = 200, String contentType = 'text/html'}) =>
-    Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'))
+    Dio(BaseOptions(baseUrl: 'https://moneyfly.dpdns.org/api/v1'))
       ..httpClientAdapter = _RawAdapter(body, status: status, contentType: contentType);
 
 void main() {

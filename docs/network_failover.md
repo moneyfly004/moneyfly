@@ -18,7 +18,7 @@
 
 `ServerPool.domains`（混淆存储，主域名在前）：
 
-1. `https://dy.moneyfly.top/api/v1`（主/官网）
+1. `https://moneyfly.dpdns.org/api/v1`（主）
 2. `https://moneyfly.dpdns.org/api/v1`
 3. `https://sub.moneyfly.dpdns.org/api/v1`
 4. `https://new.moneyfly.dpdns.org/api/v1`

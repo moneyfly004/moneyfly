@@ -173,7 +173,7 @@ void main() {
         '{"code":401,"message":"token invalid"}',
         '<html><head><meta http-equiv="refresh" content="0;url=http://wifi.login.cn"></head></html>',
         '<html><body><script src="https://cdn.example.com/a.js"></script>运营商提示页</body></html>',
-        '请访问 https://dy.moneyfly.top 购买套餐',
+        '请访问 https://moneyfly.dpdns.org 购买套餐',
       ]) {
         expect(SubscriptionService.looksLikeSubscription(raw), isFalse,
             reason: raw);

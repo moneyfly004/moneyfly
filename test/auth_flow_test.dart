@@ -135,7 +135,7 @@ void main() {
     testWidgets('发送验证码进入倒计时，注册请求字段契约正确', (tester) async {
       _bigScreen(tester);
       final calls = <Call>[];
-      final dio = Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'))
+      final dio = Dio(BaseOptions(baseUrl: 'https://moneyfly.dpdns.org/api/v1'))
         ..httpClientAdapter = StubAdapter(calls);
       ApiClient.debugDio = dio;
 
@@ -190,7 +190,7 @@ void main() {
     testWidgets('弱密码本地拦截（不必等后端返回强度错误）', (tester) async {
       _bigScreen(tester);
       final calls = <Call>[];
-      final dio = Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'))
+      final dio = Dio(BaseOptions(baseUrl: 'https://moneyfly.dpdns.org/api/v1'))
         ..httpClientAdapter = StubAdapter(calls);
       ApiClient.debugDio = dio;
       await tester.pumpWidget(_host(const RegisterPage()));
@@ -214,7 +214,7 @@ void main() {
     testWidgets('发验证码倒计时 + 重置请求字段契约正确', (tester) async {
       _bigScreen(tester);
       final calls = <Call>[];
-      final dio = Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'))
+      final dio = Dio(BaseOptions(baseUrl: 'https://moneyfly.dpdns.org/api/v1'))
         ..httpClientAdapter = StubAdapter(calls);
       ApiClient.debugDio = dio;
 
@@ -260,7 +260,7 @@ void main() {
     testWidgets('请求字段契约：current_password + new_password', (tester) async {
       _bigScreen(tester);
       final calls = <Call>[];
-      final dio = Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'))
+      final dio = Dio(BaseOptions(baseUrl: 'https://moneyfly.dpdns.org/api/v1'))
         ..httpClientAdapter = StubAdapter(calls);
       ApiClient.debugDio = dio;
 
@@ -289,7 +289,7 @@ void main() {
     testWidgets('弱密码 → 按钮上方红字 + SnackBar；改输入后红字清除', (tester) async {
       _bigScreen(tester);
       final calls = <Call>[];
-      final dio = Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'))
+      final dio = Dio(BaseOptions(baseUrl: 'https://moneyfly.dpdns.org/api/v1'))
         ..httpClientAdapter = StubAdapter(calls);
       ApiClient.debugDio = dio;
 
@@ -319,7 +319,7 @@ void main() {
     testWidgets('验证码缺失 → 本地拦截并提示，不发请求', (tester) async {
       _bigScreen(tester);
       final calls = <Call>[];
-      final dio = Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'))
+      final dio = Dio(BaseOptions(baseUrl: 'https://moneyfly.dpdns.org/api/v1'))
         ..httpClientAdapter = StubAdapter(calls);
       ApiClient.debugDio = dio;
 
@@ -341,7 +341,7 @@ void main() {
     testWidgets('新密码实时规则清单随输入打勾', (tester) async {
       _bigScreen(tester);
       ApiClient.debugDio =
-          Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'))
+          Dio(BaseOptions(baseUrl: 'https://moneyfly.dpdns.org/api/v1'))
             ..httpClientAdapter = StubAdapter(<Call>[]);
       await tester.pumpWidget(_host(const ForgotPasswordPage()));
       await runTap(tester, find.text('open'));

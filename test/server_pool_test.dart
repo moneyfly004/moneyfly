@@ -17,7 +17,7 @@ void main() {
       final pool = ServerPool.instance;
       final all = pool.all;
       expect(all.length, greaterThanOrEqualTo(2), reason: '至少要有主域名 + 1 个备用域名');
-      expect(all.first, contains('dy.moneyfly.top'));
+      expect(all.first, contains('moneyfly.dpdns.org'));
       expect(all.every((u) => u.endsWith('/api/v1')), isTrue,
           reason: '每一项都应是 scheme://host/api/v1 形式的基底');
       expect(all.toSet().length, all.length, reason: '不应有重复域名');
@@ -183,7 +183,7 @@ class _FailoverAdapter implements HttpClientAdapter {
       Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
     final url = '${options.baseUrl}${options.path}';
     calls.add(url);
-    if (options.baseUrl.contains(deadHost)) {
+    if ((Uri.tryParse(options.baseUrl)?.host ?? options.baseUrl) == deadHost) {
       throw DioException(
         requestOptions: options,
         type: DioExceptionType.connectionError,

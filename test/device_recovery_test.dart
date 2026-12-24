@@ -47,7 +47,7 @@ class _FakeBackend implements HttpClientAdapter {
     if (uri.path.endsWith('/user/subscribe')) {
       return _jsonBody(_envelope({
         'subscribe_url':
-            'https://dy.moneyfly.top/api/v1/client/subscribe?token=t&type=clash',
+            'https://moneyfly.dpdns.org/api/v1/client/subscribe?token=t&type=clash',
         'expire_time': '2032-06-06 08:00:00',
         'device_limit': limit,
         'current_devices': current,

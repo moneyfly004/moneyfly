@@ -432,6 +432,17 @@ class ApiClient {
     return bytes;
   }
 
+  /// 该错误是否表示「服务器不可用」（连接失败 / 网关或服务端异常 / 接口不存在），
+  /// 而不是账号或密码问题 —— 登录失败时据此提示用户换一台服务器。
+  static bool isServerUnavailable(Object e) {
+    if (ServerPool.isConnectionFailure(e)) return true;
+    if (e is DioException) {
+      final code = e.response?.statusCode;
+      return code != null && (code == 404 || code >= 500);
+    }
+    return false;
+  }
+
   // ---------- 错误归一化 ----------
   static String errorMsg(Object e) {
     if (e is ApiException) return e.message;

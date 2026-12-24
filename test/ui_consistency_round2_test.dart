@@ -55,7 +55,7 @@ ResponseBody _ok(Object? data) => ResponseBody.fromString(
     );
 
 void _useDio(Future<ResponseBody> Function(RequestOptions o) handler) {
-  final dio = Dio(BaseOptions(baseUrl: 'https://dy.moneyfly.top/api/v1'));
+  final dio = Dio(BaseOptions(baseUrl: 'https://moneyfly.dpdns.org/api/v1'));
   dio.httpClientAdapter = _Adapter(handler);
   ApiClient.debugDio = dio;
   ApiClient.resetInstance();
