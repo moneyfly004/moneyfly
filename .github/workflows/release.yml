@@ -258,16 +258,21 @@ jobs:
         continue-on-error: true
         run: flutter analyze --no-fatal-warnings --no-fatal-infos
       - name: 下载 mihomo 内核（官方预编译，compatible 版）
-        shell: bash
+        # Windows runner 的 Git Bash 不再自带 unzip（实测 2026-12-24 报
+        # “unzip: command not found”），改用 PowerShell 自带 Expand-Archive，
+        # 不再依赖 runner 是否预装 unzip/7z。
+        shell: pwsh
         run: |
-          mkdir -p build/mihomo
-          curl -fL --retry 5 --retry-delay 3 --retry-all-errors --max-time 300 -o mihomo.zip \
-            "https://github.com/MetaCubeX/mihomo/releases/download/v$MIHOMO_VERSION/mihomo-windows-amd64-compatible-v$MIHOMO_VERSION.zip"
-          unzip -o mihomo.zip -d sb
+          New-Item -ItemType Directory -Force -Path build/mihomo | Out-Null
+          curl.exe -fL --retry 5 --retry-delay 3 --retry-all-errors --max-time 300 -o mihomo.zip "https://github.com/MetaCubeX/mihomo/releases/download/v$env:MIHOMO_VERSION/mihomo-windows-amd64-compatible-v$env:MIHOMO_VERSION.zip"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (Test-Path sb) { Remove-Item -Recurse -Force sb }
+          Expand-Archive -Path mihomo.zip -DestinationPath sb -Force
           # 官方 zip 内文件名带平台前缀，按扩展名取
-          EXE=$(find sb -iname "*.exe" | head -1)
-          [ -n "$EXE" ] && cp "$EXE" build/mihomo/mihomo.exe || { echo "zip 内未找到 exe"; exit 1; }
-          ls -la build/mihomo/
+          $exe = Get-ChildItem -Path sb -Recurse -Filter *.exe | Select-Object -First 1
+          if (-not $exe) { Write-Error 'zip 内未找到 exe'; exit 1 }
+          Copy-Item -Force $exe.FullName build/mihomo/mihomo.exe
+          Get-ChildItem build/mihomo
 
       # 测试已移到 verify-windows job（并行跑）：实测这个 runner 上测试要 92~207s，
       # 串在构建前面就等于把关键路径拉长同样多。真实内核也在那边下载并验证 ——
